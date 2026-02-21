@@ -6,11 +6,36 @@ import { type Player, type GameModeType, type GameData } from "@shared/schema";
 import { z } from "zod";
 import { randomBytes } from "crypto";
 import { setupAuth, isAuthenticated } from "./githubAuth";
-import { createPayment, getPaymentStatus, type ThemeData } from "./paymentController";
+import { createPayment, createDonationPayment, getPaymentStatus, type ThemeData, type DonationData } from "./paymentController";
 import { randomBytes as cryptoRandomBytes } from "crypto";
+import { createAnalyticsRouter } from "./analyticsRoutes";
+import agoraToken from 'agora-token';
+const { RtcTokenBuilder, RtcRole } = agoraToken;
 
 // Note: All pending themes are now stored directly in PostgreSQL database
 // This ensures persistence across server restarts and works in all deployment environments
+
+// Server-side admin token store with expiration (24h)
+const ADMIN_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const adminTokens = new Map<string, number>(); // token -> expiry timestamp
+
+function storeAdminToken(token: string): void {
+  adminTokens.set(token, Date.now() + ADMIN_TOKEN_TTL_MS);
+}
+
+function isValidAdminToken(token: string): boolean {
+  const expiry = adminTokens.get(token);
+  if (!expiry) return false;
+  if (Date.now() > expiry) {
+    adminTokens.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function revokeAdminToken(token: string): void {
+  adminTokens.delete(token);
+}
 
 const GAME_MODES = {
   palavraSecreta: {
@@ -159,6 +184,8 @@ function generateRoomCode(): string {
   return randomBytes(2).toString('hex').toUpperCase().substring(0, 4);
 }
 
+
+
 // Seeded random number generator (Mulberry32) - produces consistent results for same seed
 function createSeededRNG(seed: number): () => number {
   return function() {
@@ -233,14 +260,14 @@ function getFromPool<T>(
 
 // Get word from pool for Palavra Secreta modes
 function getPooledWord(submode: string, roomCode: string): string {
-  const poolKey = `palavra-${submode}`;
+  const poolKey = `palavra-${submode}-${roomCode}`;
   const words = PALAVRA_SECRETA_SUBMODES_DATA[submode] || GAME_MODES.palavraSecreta.data;
   return getFromPool(poolKey, words, wordPools, roomCode);
 }
 
 // Get question from pool for Perguntas Diferentes
 function getPooledQuestion(roomCode: string): { crew: string; imp: string } {
-  const poolKey = `perguntas`;
+  const poolKey = `perguntas-${roomCode}`;
   return getFromPool(poolKey, GAME_MODES.perguntasDiferentes.perguntas, questionPools, roomCode);
 }
 
@@ -373,9 +400,661 @@ const PALAVRA_SECRETA_SUBMODES_DATA: Record<string, string[]> = {
   animes: ['Goku', 'Naruto', 'Luffy', 'Tanjiro', 'Mikasa', 'Saitama', 'Sasuke', 'Deku', 'Gojo', 'Ichigo', 'Sharingan', 'Bankai', 'Kamehameha', 'Rasengan', 'Titan', 'Shinigami', 'Chakra', 'Espada Nichirin', 'Akatsuki', 'Grimório'],
   herois: ['Homem-Aranha', 'Thor', 'Hulk', 'Capitão América', 'Homem de Ferro', 'Viúva Negra', 'Pantera Negra', 'Doutor Estranho', 'Thanos', 'Loki', 'Ultron', 'Groot', 'Rocket', 'Wanda', 'Visão', 'Escudo', 'Mjölnir', 'Joia do Infinito', 'Hydra', 'Vibranium'],
   seriesMisterio: ['Eleven', 'Mike', 'Lucas', 'Dustin', 'Will', 'Max', 'Hopper', 'Joyce', 'Vecna', 'Demogorgon', 'Mind Flayer', 'Hawkins', 'Upside Down', 'Barb', 'Robin', 'Steve', 'Billy', 'Eddie', 'Murray', 'Kali', 'Brenner', 'Suzie', 'Erica', 'Laboratório', 'Neva', 'Walkie-talkie', 'Arcade', 'Starcourt', 'Hellfire', 'Byers'],
-  valorant: ['Spike', 'Plant', 'Defuse', 'Clutch', 'Ace', 'Headshot', 'Ranked', 'Radiant', 'Immortal', 'Ascendant', 'Diamond', 'Platinum', 'Gold', 'Jett', 'Phoenix', 'Sage', 'Sova', 'Viper', 'Cypher', 'Reyna', 'Killjoy', 'Breach', 'Omen', 'Raze', 'Skye', 'Yoru', 'Astra', 'KAY/O', 'Chamber', 'Neon', 'Fade', 'Harbor', 'Gekko', 'Deadlock', 'Iso', 'Clove', 'Vyse', 'Ascent', 'Bind', 'Haven', 'Split', 'Breeze', 'Fracture', 'Lotus', 'Icebox', 'Pearl', 'Sunset', 'Vandal', 'Phantom', 'Operator', 'Sheriff', 'Spectre', 'Guardian']
+  futebol: ['Flamengo', 'Corinthians', 'São Paulo', 'Palmeiras', 'Santos', 'Vasco da Gama', 'Cruzeiro', 'Grêmio', 'Internacional', 'Atlético Mineiro', 'Fluminense', 'Botafogo', 'Atlético Paranaense', 'Bahia', 'Esporte', 'Vitória', 'Coritiba', 'Goiás', 'Fortaleza', 'Ceará'],
+  disney: ['Mickey', 'Minnie', 'Donald', 'Pateta', 'Plutão', 'Princesa', 'Castelo', 'Pixar', 'Maravilha', 'Star Wars', 'Congelado', 'Elsa', 'Ana', 'Simba', 'Rei Leão', 'Aladdin', 'Jasmim', 'Ariel', 'Moana', 'Rapunzel', 'Encanto', 'Buzz Lightyear', 'Woody', 'Toy Story', 'Nemo', 'Monstros SA', 'Ponto', 'Pocahontas', 'Bela', 'Fera'],
+  valorant: ['Spike', 'Plant', 'Defuse', 'Clutch', 'Ace', 'Headshot', 'Ranked', 'Radiant', 'Immortal', 'Ascendant', 'Diamond', 'Platinum', 'Gold', 'Jett', 'Phoenix', 'Sage', 'Sova', 'Viper', 'Cypher', 'Reyna', 'Killjoy', 'Breach', 'Omen', 'Raze', 'Skye', 'Yoru', 'Astra', 'KAY/O', 'Chamber', 'Neon', 'Fade', 'Harbor', 'Gekko', 'Deadlock', 'Iso', 'Clove', 'Vyse', 'Ascent', 'Bind', 'Haven', 'Split', 'Breeze', 'Fracture', 'Lotus', 'Icebox', 'Pearl', 'Sunset', 'Vandal', 'Phantom', 'Operator', 'Sheriff', 'Spectre', 'Guardian'],
+  roblox: ['Robux', 'Avatar', 'Noob', 'Admin', 'Ban', 'Parkour', 'Tycoon', 'Adopt Me', 'Brookhaven', 'Bloxburg', 'Murder Mystery 2', 'Doors', 'Piggy', 'Pet Simulator', 'Obby', 'Oof', 'Builder\'s Club', 'Premium', 'Evento', 'Skin', 'Item', 'Chat', 'Mapa', 'Servidor', 'Hacker', 'Glitch', 'Trade', 'Showcase', 'Tower of Hell', 'Arsenal', 'MeepCity', 'BedWars', 'Natural Disaster', 'Jailbreak'],
+  supernatural: ['Dean Winchester', 'Sam Winchester', 'Castiel', 'Crowley', 'Impala 67', 'Bobby Singer', 'Lucifer', 'Anjo', 'Demônio', 'Fantasma', 'Sal Grosso', 'Água Benta', 'Bunker', 'Apocalipse', 'Caçador', 'Diário de John', 'Purgatório', 'Inferno', 'Céu', 'Colt', 'Faca de Ruby', 'Marca de Caim', 'Possessão', 'Exorcismo', 'Encruzilhada', 'Pacto', 'John Winchester', 'Mary Winchester', 'Rowena', 'Chuck (Deus)', 'Escuridão (Amara)', 'Metatron', 'Leviatã', 'Vampiro', 'Lobisomem', 'Kansas'],
+  dragonball: ['Goku', 'Vegeta', 'Gohan', 'Piccolo', 'Freeza', 'Cell', 'Majin Boo', 'Esferas do Dragão', 'Shenlong', 'Saiyajin', 'Super Saiyajin', 'Kamehameha', 'Genki Dama', 'Fusão', 'Potara', 'Trunks', 'Goten', 'Bulma', 'Kuririn', 'Mestre Kame', 'Nuvem Voadora', 'Radar do Dragão', 'Torneio de Artes Marciais', 'Ki', 'Teletransporte', 'Androide 18', 'Bills', 'Whis', 'Broly', 'Planeta Vegeta', 'Oozaru (Macaco Gigante)', 'Senhor Kaioh', 'Semente dos Deuses', 'Zeno', 'Bardock', 'Cápsula Corp'],
+  naruto: ['Naruto Uzumaki', 'Sasuke Uchiha', 'Sakura Haruno', 'Kakashi Hatake', 'Hokage', 'Vila da Folha (Konoha)', 'Chakra', 'Rasengan', 'Chidori', 'Sharingan', 'Byakugan', 'Rinnegan', 'Akatsuki', 'Itachi Uchiha', 'Gaara', 'Orochimaru', 'Jiraiya', 'Tsunade', 'Hinata Hyuga', 'Kurama (Raposa de 9 Caudas)', 'Bijuu', 'Jinchuuriki', 'Kunai', 'Shuriken', 'Bandana Ninja', 'Exame Chunin', 'Vale do Fim', 'Madara Uchiha', 'Obito', 'Pain', 'Jutsu Sexy', 'Clone das Sombras', 'Vila da Névoa', 'Ramen do Ichiraku', 'Dattebayo'],
+  rock: ['The Beatles', 'Rolling Stones', 'Queen', 'AC/DC', 'Guns N\' Roses', 'Nirvana', 'Metallica', 'Iron Maiden', 'Pink Floyd', 'Led Zeppelin', 'Red Hot Chili Peppers', 'Linkin Park', 'Kiss', 'Aerosmith', 'Bon Jovi', 'U2', 'Coldplay', 'Foo Fighters', 'Black Sabbath', 'System of a Down', 'Ramones', 'The Doors', 'Green Day', 'Pearl Jam', 'Slipknot', 'Evanescence', 'Sepultura', 'Legião Urbana', 'Capital Inicial', 'Titãs', 'CPM 22', 'Charlie Brown Jr', 'Pitty', 'Raul Seixas', 'Mamonas Assassinas'],
+  minecraft: ['Steve', 'Alex', 'Creeper', 'Enderman', 'Zumbi', 'Esqueleto', 'Aranha', 'Aldeão (Villager)', 'Bruxa', 'Herobrine', 'Ender Dragon', 'Wither', 'Diamante', 'Ouro', 'Ferro', 'Carvão', 'Redstone', 'Picareta', 'Espada', 'Machado', 'Crafting Table (Bancada)', 'Fornalha', 'Baú', 'Cama', 'Portal do Nether', 'The End', 'Fortaleza', 'Bioma', 'Deserto', 'Floresta', 'Caverna', 'Mineração', 'Construção', 'Bloco de Terra', 'Areia de Almas', 'Bedrock', 'Obsidiana', 'Tnt'],
+  gta: ['CJ (Carl Johnson)', 'Franklin Clinton', 'Michael De Santa', 'Trevor Philips', 'Niko Bellic', 'Tommy Vercetti', 'Los Santos', 'Liberty City', 'Vice City', 'San Andreas', 'Grove Street', 'Ballas', 'Vagos', 'Polícia (LSPD)', '5 Estrelas', 'Helicóptero', 'Tanque de Guerra', 'Jetpack', 'Missão', 'Roubo de Carros', 'Assalto a Banco', 'Dinheiro', 'Carro Esportivo', 'Moto', 'Armas', 'Wanted (Procurado)', 'Lester Crest', 'Big Smoke', 'Ryder', 'Lamar Davis', 'Cassino', 'Golpe', 'Modo Online', 'Garagem', 'Los Santos Customs', 'Paraquedas', 'Cheat'],
+  fnaf: ['Animatrônicos', 'Freddy Fazbear', 'Bonnie', 'Chica', 'Foxy', 'Golden Freddy', 'Springtrap', 'Glitchtrap', 'Circus Baby', 'Ennard', 'Puppet', 'Marionete', 'Ballora', 'Funtime Freddy', 'Funtime Foxy', 'Molten Freddy', 'Scraptrap', 'Helpy', 'Vanny', 'Vanessa', 'William Afton', 'Michael Afton', 'Gregory', 'Glamrock Freddy', 'Roxanne Wolf', 'Montgomery Gator', 'Sun (Daycare Attendant)', 'Moon (Daycare Attendant)', 'Pizzaria', 'Fazbear Entertainment', 'Escritório', 'Câmeras', 'Monitores', 'Corredor', 'Ventilação', 'Portas', 'Gerador', 'Energia', 'Lanternas', 'Tablet', 'Noite', 'Turno', 'Vigilância', 'Sobrevivência', 'Jumpscare', 'Missões', 'Mapas', 'Minigames', 'Colecionáveis', 'Easter eggs', 'FNAF 1', 'FNAF 2', 'FNAF 3', 'FNAF 4', 'Sister Location', 'Security Breach', 'Ultimate Custom Night', 'Custom Night', 'Teorias', 'Lore'],
+  fortnite: ['Battle Royale', 'Battle Pass', 'Skin', 'V-Bucks', 'Emote', 'Drop', 'Loot', 'Chest', 'Storm', 'Battle Bus', 'Mapa', 'Zona', 'Squad', 'Duo', 'Solo', 'Build', 'Edit', 'Shotgun', 'Sniper', 'AR', 'Victory Royale', 'XP', 'Nível', 'Item Shop', 'Season', 'Update', 'Patch', 'Collab', 'Evento'],
+  freefire: ['Battle Royale', 'Garena', 'Drop', 'Loot', 'Mapa', 'Safe Zone', 'Squad', 'Solo', 'Ranked', 'Skin', 'Personagem', 'Habilidade', 'Diamante', 'Arma', 'Granada', 'Sniper', 'Capa', 'Rush', 'Lobby', 'Sala', 'Guilda', 'Passe', 'Evento', 'Update', 'Headshot', 'Booyah', 'Colete', 'Capacete', 'Pet'],
+  brawlstars: ['Brawler', 'Super', 'Gadget', 'Star Power', 'Gem Grab', 'Showdown', 'Brawl Ball', 'Heist', 'Siege', 'Knockout', 'Mapa', 'Skin', 'Troféu', 'Rank', 'Poder', 'Upgrade', 'Time', 'Solo', 'Dupla', 'Evento', 'Passe', 'Season', 'Caixa', 'Ataque'],
+  pokemon: ['Pikachu', 'Pokébola', 'Treinador', 'Ginásio', 'Insígnia', 'Pokédex', 'Ash', 'Equipe Rocket', 'Charmander', 'Bulbasaur', 'Squirtle', 'Evolução', 'Tipo', 'Fogo', 'Água', 'Grama', 'Elétrico', 'Lendário', 'Mítico', 'Batalha', 'Ataque', 'Defesa', 'HP', 'XP', 'Região', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Galar', 'Starter', 'Capturar', 'Elite Four', 'Campeão', 'Mega Evolução', 'Shiny', 'Raid'],
+  godofwar: ['Kratos', 'Atreus', 'Leviathan', 'Blades of Chaos', 'Mitologia', 'Nórdica', 'Olimpo', 'Deus', 'Guerra', 'Vingança', 'Pai', 'Filho', 'Ragnarok', 'Thor', 'Odin', 'Freya', 'Batalha', 'Boss', 'Machado', 'Espadas', 'Valhalla', 'Monstro', 'Saga', 'Herói'],
+  kpop: ['BTS', 'BLACKPINK', 'TWICE', 'EXO', 'STRAY KIDS', 'SEVENTEEN', 'TXT', 'IVE', 'AESPA', 'ITZY', 'RED VELVET', 'ENHYPEN', 'NCT', 'NCT 127', 'NCT DREAM', 'GOT7', 'MONSTA X', 'ATEEZ', 'LE SSERAFIM', 'NEWJEANS', '(G)I-DLE', 'BABYMONSTER', 'TREASURE', 'BIGBANG', 'SHINee', 'SUPER JUNIOR', 'MAMAMOO', 'KISS OF LIFE', 'STAYC', 'ILLIT'],
+  bts: ['RM', 'Jin', 'Suga', 'J-Hope', 'Jimin', 'V', 'Jungkook', 'ARMY', 'BigHit', 'HYBE', 'Bangtan', 'Mic Drop', 'Dynamite', 'Butter', 'Permission to Dance', 'Fake Love', 'Boy With Luv', 'Spring Day', 'Run BTS', 'Golden Maknae', 'Rap Line', 'Vocal Line', 'Maknae Line', 'Lightstick', 'Concert', 'World Tour', 'Comeback', 'Album', 'Solo', 'Fandom', 'Stage', 'Dance'],
+  harrypotter: ['Harry Potter', 'Hermione Granger', 'Ron Weasley', 'Albus Dumbledore', 'Severus Snape', 'Lord Voldemort', 'Draco Malfoy', 'Minerva McGonagall', 'Sirius Black', 'Rubeus Hagrid', 'Bellatrix Lestrange', 'Neville Longbottom', 'Luna Lovegood', 'Ginny Weasley', 'Hogwarts', 'Grifinória', 'Sonserina', 'Corvinal', 'Lufa-Lufa', 'Beco Diagonal', 'Plataforma 9¾', 'Quadribol', 'Varinha das Varinhas', 'Pedra Filosofal', 'Câmara Secreta', 'Prisioneiro de Azkaban', 'Cálice de Fogo', 'Ordem da Fênix', 'Enigma do Príncipe', 'Relíquias da Morte', 'Horcrux', 'Patrono', 'Azkaban'],
+  starwars: ['Luke Skywalker', 'Leia Organa', 'Han Solo', 'Darth Vader', 'Anakin Skywalker', 'Obi-Wan Kenobi', 'Yoda', 'Palpatine', 'Kylo Ren', 'Rey', 'Chewbacca', 'R2-D2', 'C-3PO', 'Boba Fett', 'Mandalorian', 'Grogu', 'Millennium Falcon', 'Estrela da Morte', 'Tatooine', 'Endor', 'Hoth', 'Naboo', 'Coruscant', 'Jedi', 'Sith', 'Sabre de Luz', 'Ordem 66', 'Guerra dos Clones', 'Império Galáctico', 'Aliança Rebelde', 'Lado Sombrio', 'Força', 'Trilogia Original', 'Saga Skywalker', 'Stormtrooper'],
+  walkingdead: ['Rick Grimes', 'Daryl Dixon', 'Michonne', 'Negan', 'Carl Grimes', 'Maggie Greene', 'Glenn Rhee', 'Carol Peletier', 'Morgan Jones', 'Judith Grimes', 'Governador', 'Lucille', 'Alexandria', 'Hilltop', 'Reino', 'Santuário', 'Whisperers', 'Alpha', 'Beta', 'Caminhantes', 'CDC', 'Prisão', 'Atlanta', 'Sobreviventes', 'Apocalipse', 'Horda', 'Facão', 'Besta', 'Crossbow', 'Série', 'Temporada'],
+  lacasadepapel: ['Professor', 'Tóquio', 'Berlim', 'Nairóbi', 'Rio', 'Denver', 'Moscou', 'Lisboa', 'Palermo', 'Helsinque', 'Oslo', 'Marselha', 'Bogotá', 'Raquel Murillo', 'Máscara de Dalí', 'Macacão Vermelho', 'Casa da Moeda', 'Banco da Espanha', 'Ouro', 'Cofre', 'Assalto', 'Plano', 'Túnel', 'Reféns', 'Polícia Nacional', 'Interpol', 'Helicóptero', 'Impressora', 'Dinheiro', 'Resistência', 'Bella Ciao'],
+  theboys: ['Homelander', 'Billy Butcher', 'Starlight', 'Queen Maeve', 'A-Train', 'The Deep', 'Black Noir', 'Soldier Boy', 'Vought', 'Compound V', 'The Seven', 'Ryan Butcher', 'Temp V', 'Lamplighter', 'Stormfront', 'Translucent', 'Supes', 'Torres Vought', 'Madelyn Stillwell', 'Ashley Barrett', 'Neuman', 'Red River', 'Godolkin', 'Payback'],
+  got: ['Jon Snow', 'Daenerys Targaryen', 'Tyrion Lannister', 'Cersei Lannister', 'Jaime Lannister', 'Arya Stark', 'Sansa Stark', 'Ned Stark', 'Bran Stark', 'Robb Stark', 'Casa Stark', 'Casa Lannister', 'Casa Targaryen', 'Dragões', 'Trono de Ferro', 'Winterfell', 'Porto Real', 'Muralha', 'Patrulha da Noite', 'White Walkers', 'Rei da Noite', 'Além da Muralha', 'Valar Morghulis', 'Valar Dohaeris', 'Espada Longclaw', 'Espada Agulha', 'Fogo Valiriano', 'Casamento Vermelho', 'Baía dos Escravos', 'Meereen', 'Dothraki', 'Imaculados', 'Sete Reinos', 'Westeros'],
+  round6: ['Seong Gi-hun', 'Kang Sae-byeok', 'Oh Il-nam', 'Cho Sang-woo', 'Front Man', 'Jogador 001', 'Jogador 456', 'Boneca Gigante', 'Luz Vermelha Luz Verde', 'Batatinha Frita 1 2 3', 'Dalgona', 'Biscoito de Açúcar', 'Ponte de Vidro', 'Cabo de Guerra', 'Bolinhas de Gude', 'Máscara Quadrada', 'Máscara Triangular', 'Máscara Circular', 'Cartão Convite', 'Ilha', 'VIPs', 'Cofre', 'Prêmio em Dinheiro', 'Último Jogo'],
+  onepiece: ['Luffy', 'Zoro', 'Nami', 'Usopp', 'Sanji', 'Chopper', 'Robin', 'Franky', 'Brook', 'Jinbe', 'Shanks', 'Barba Branca', 'Barba Negra', 'Ace', 'Sabo', 'Gol D. Roger', 'Chapéu de Palha', 'Going Merry', 'Thousand Sunny', 'Grand Line', 'Novo Mundo', 'Akuma no Mi', 'Haki', 'Gear Second', 'Gear Fourth', 'Gear Fifth', 'Marinha', 'Almirante', 'Yonkou', 'Revolucionários', 'Laugh Tale', 'Wano', 'Dressrosa', 'Skypiea'],
+  aot: ['Eren Yeager', 'Mikasa', 'Armin', 'Levi', 'Erwin', 'Hange', 'Titã', 'Titã Colossal', 'Titã Blindado', 'Titã Bestial', 'Titã Fundador', 'Muralha Maria', 'Muralha Rose', 'Muralha Sina', 'Tropa de Exploração', 'Equipamento 3D', 'Paradis', 'Marley', 'Rumbling', 'Eldianos', 'Ymir', 'Paths', 'Shiganshina'],
+  jjk: ['Yuji Itadori', 'Satoru Gojo', 'Megumi Fushiguro', 'Nobara Kugisaki', 'Sukuna', 'Geto', 'Toji Fushiguro', 'Domínio', 'Expansão de Domínio', 'Energia Amaldiçoada', 'Maldição', 'Feiticeiro', 'Escola Jujutsu', 'Shibuya', 'Técnica Inata', 'Seis Olhos', 'Infinito', 'Black Flash', 'Mahito', 'Jogo do Abate', 'Rika', 'Yuta Okkotsu'],
+  demonslayer: ['Tanjiro', 'Nezuko', 'Zenitsu', 'Inosuke', 'Kagaya', 'Muzan', 'Hashira', 'Respiração da Água', 'Respiração do Fogo', 'Respiração do Trovão', 'Respiração da Besta', 'Lâmina Nichirin', 'Onis', 'Lua Superior', 'Lua Inferior', 'Trem Infinito', 'Distrito do Entretenimento', 'Espadas', 'Caçador', 'Demônio', 'Sangue', 'Kibutsuji'],
+  mha: ['Izuku Midoriya', 'All Might', 'Bakugo', 'Todoroki', 'Uraraka', 'Endeavor', 'One For All', 'All For One', 'Quirk', 'U.A.', 'Herói', 'Vilão', 'Liga dos Vilões', 'Shigaraki', 'Dabi', 'Hawks', 'Eraser Head', 'Gran Torino', 'Estágio', 'Festival Esportivo', 'Nomu', 'Uniforme', 'Treinamento', 'Plus Ultra'],
+  tokyoghoul: ['Kaneki', 'Touka', 'Rize', 'Anteiku', 'CCG', 'Investigador', 'Ghoul', 'Máscara', 'Kagune', 'Kakuja', 'Aogiri', 'Jason', 'Hinami', 'Arima', 'Quinx', 'Olho Vermelho', 'Café', 'Identidade', 'Tragédia', 'Metamorfose', 'Caçador'],
+  chainsawman: ['Denji', 'Pochita', 'Makima', 'Power', 'Aki', 'Chainsaw', 'Demônio', 'Caçador de Demônios', 'Contrato', 'Sangue', 'Katana Man', 'Gun Devil', 'Controle', 'Inferno', 'Anjo', 'Violência', 'Motoserra', 'Caos', 'Medo', 'Morte', 'Infernal']
 };
 
+// Mapa de dicas para palavras (palavra -> dica)
+const WORD_HINTS: Record<string, string> = {
+  'Cadeira': 'Pernas',
+  'Mesa': 'Tampo',
+  'Sofá': 'Braços',
+  'Cama': 'Cabeceira',
+  'Guarda-roupa': 'Portas',
+  'Estante': 'Níveis',
+  'Abajur': 'Cúpula',
+  'Tapete': 'Fios',
+  'Cortina': 'Trilho',
+  'Espelho': 'Face',
+  'Poltrona': 'Encosto',
+  'Escrivaninha': 'Gavetas',
+  'Colchão': 'Molas',
+  'Berço': 'Grades',
+  'Rede': 'Ganchos',
+  'Banco': 'Porta',
+  'Prateleira': 'Suporte',
+  'Ventilador': 'Pás',
+  'Ar-condicionado': 'Filtro',
+  'Lareira': 'Chaminé',
+  'Geladeira': 'Prateleiras',
+  'Fogão': 'Bocas',
+  'Micro-ondas': 'Botões',
+  'Liquidificador': 'Lâminas',
+  'Garfo': 'Dentes',
+  'Colher': 'Concha',
+  'Faca': 'Cabo',
+  'Prato': 'Borda',
+  'Copo': 'Boca',
+  'Xícara': 'Asa',
+  'Panela': 'Cabo',
+  'Frigideira': 'Antiaderente',
+  'Tábua de carne': 'Sulco',
+  'Ralo': 'Furos',
+  'Peneira': 'Trama',
+  'Abridor de latas': 'Manivela',
+  'Saca-rolhas': 'Rosca',
+  'Palito de dente': 'Pontas',
+  'Guardanapo': 'Dobra',
+  'Toalha de mesa': 'Caimento',
+  'Detergente': 'Bolhas',
+  'Esponja': 'Furos',
+  'Lixeira': 'Pedal',
+  'Vassoura': 'Cabo',
+  'Rodo': 'Borracha',
+  'Pá': 'Cabo',
+  'Balde': 'Alça',
+  'Pregador': 'Mola',
+  'Varal': 'Corda',
+  'Ferro de passar': 'Base',
+  'Escova de dentes': 'Cerdas',
+  'Pasta de dente': 'Tampa',
+  'Pente': 'Dentes',
+  'Shampoo': 'Tampa',
+  'Sabonete': 'Espuma',
+  'Toalha': 'Felpas',
+  'Desodorante': 'Jato',
+  'Perfume': 'Válvula',
+  'Cortador de unha': 'Alavanca',
+  'Pinça': 'Pontas',
+  'Maquiagem': 'Cor',
+  'Batom': 'Bastão',
+  'Espelho de bolso': 'Vidro',
+  'Protetor solar': 'Fator',
+  'Óculos': 'Hastes',
+  'Relógio': 'Pulseira',
+  'Anel': 'Círculo',
+  'Colar': 'Fecho',
+  'Brinco': 'Tarraxa',
+  'Pulseira': 'Elo',
+  'Carteira': 'Divisórias',
+  'Bolsa': 'Zíper',
+  'Mochila': 'Alças',
+  'Mala': 'Rodinhas',
+  'Chave': 'Segredo',
+  'Guarda-chuva': 'Varetas',
+  'Isqueiro': 'Pedra',
+  'Fósforo': 'Cabeça',
+  'Caneta': 'Esfera',
+  'Lápis': 'Ponta',
+  'Borracha': 'Farelo',
+  'Apontador': 'Lâmina',
+  'Caderno': 'Espiral',
+  'Livro': 'Capa',
+  'Agenda': 'Dias',
+  'Tesoura': 'Elos',
+  'Cola': 'Bico',
+  'Régua': 'Traços',
+  'Grampeador': 'Mola',
+  'Clips': 'Metal',
+  'Post-it': 'Cola',
+  'Calculadora': 'Teclas',
+  'Envelope': 'Aba',
+  'Papel': 'Fibra',
+  'Pasta': 'Elástico',
+  'Estojo': 'Zíper',
+  'Quadro branco': 'Moldura',
+  'Giz': 'Pó',
+  'Canetão': 'Feltro',
+  'Compasso': 'Ponta',
+  'Dicionário': 'Letras',
+  'Escola': 'Muros',
+  'Hospital': 'Corredores',
+  'Correio': 'Fila',
+  'Farmácia': 'Balcão',
+  'Padaria': 'Forno',
+  'Supermercado': 'Carrinho',
+  'Shopping': 'Escada',
+  'Cinema': 'Poltrona',
+  'Teatro': 'Cortina',
+  'Museu': 'Vidro',
+  'Biblioteca': 'Estantes',
+  'Restaurante': 'Mesa',
+  'Lanchonete': 'Chapa',
+  'Bar': 'Balcão',
+  'Academia': 'Pesos',
+  'Parque': 'Grama',
+  'Praça': 'Banco',
+  'Igreja': 'Torre',
+  'Cemitério': 'Pedra',
+  'Delegacia': 'Grade',
+  'Corpo de Bombeiros': 'Sirene',
+  'Hotel': 'Chave',
+  'Motel': 'Garagem',
+  'Aeroporto': 'Pista',
+  'Rodoviária': 'Plataforma',
+  'Estação de trem': 'Trilho',
+  'Metrô': 'Porta',
+  'Ponto de ônibus': 'Placa',
+  'Estádio': 'Cadeira',
+  'Zoológico': 'Grade',
+  'Circo': 'Lona',
+  'Parque de diversões': 'Fila',
+  'Prefeitura': 'Bandeira',
+  'Faculdade': 'Sala',
+  'Praia': 'Grão',
+  'Montanha': 'Pico',
+  'Floresta': 'Troncos',
+  'Deserto': 'Grãos',
+  'Cachoeira': 'Pedras',
+  'Rio': 'Margem',
+  'Lago': 'Borda',
+  'Mar': 'Espuma',
+  'Oceano': 'Fundo',
+  'Ilha': 'Areia',
+  'Caverna': 'Entrada',
+  'Vulcão': 'Cone',
+  'Geleira': 'Fenda',
+  'Pântano': 'Raízes',
+  'Campo': 'Grama',
+  'Fazenda': 'Cerca',
+  'Sítio': 'Porteira',
+  'Horta': 'Terra',
+  'Jardim': 'Vaso',
+  'Quintal': 'Muro',
+  'Céu': 'Nuvens',
+  'Lua': 'Cratera',
+  'Marte': 'Poeira',
+  'Espaço': 'Vácuo',
+  'Quarto': 'Porta',
+  'Sala': 'Janela',
+  'Cozinha': 'Pia',
+  'Banheiro': 'Azulejo',
+  'Varanda': 'Grade',
+  'Garagem': 'Portão',
+  'Sótão': 'Telha',
+  'Porão': 'Escada',
+  'Corredor': 'Parede',
+  'Elevador': 'Botão',
+  'Escada': 'Degrau',
+  'Piscina': 'Borda',
+  'Sauna': 'Madeira',
+  'Quadra': 'Linha',
+  'Vestiário': 'Banco',
+  'Maçã': 'Casca',
+  'Banana': 'Cacho',
+  'Laranja': 'Gomos',
+  'Uva': 'Cacho',
+  'Morango': 'Pintas',
+  'Abacaxi': 'Coroa',
+  'Melancia': 'Sementes',
+  'Melão': 'Casca',
+  'Limão': 'Gomos',
+  'Manga': 'Caroço',
+  'Pera': 'Cabo',
+  'Pêssego': 'Caroço',
+  'Abacate': 'Caroço',
+  'Coco': 'Fibra',
+  'Cereja': 'Cabo',
+  'Kiwi': 'Pelos',
+  'Maracujá': 'Sementes',
+  'Goiaba': 'Sementes',
+  'Mamão': 'Sementes',
+  'Caju': 'Castanha',
+  'Açaí': 'Caroço',
+  'Alface': 'Folhas',
+  'Tomate': 'Pele',
+  'Cenoura': 'Rama',
+  'Batata': 'Olhos',
+  'Cebola': 'Camadas',
+  'Alho': 'Dentes',
+  'Brócolis': 'Talo',
+  'Couve-flor': 'Buquê',
+  'Espinafre': 'Maço',
+  'Pepino': 'Casca',
+  'Pimentão': 'Sementes',
+  'Abóbora': 'Casca',
+  'Berinjela': 'Casca',
+  'Milho': 'Sabugo',
+  'Feijão': 'Vagem',
+  'Arroz': 'Grão',
+  'Macarrão': 'Fios',
+  'Pizza': 'Borda',
+  'Hambúrguer': 'Disco',
+  'Cachorro-quente': 'Molho',
+  'Batata frita': 'Palito',
+  'Lasanha': 'Camadas',
+  'Churrasco': 'Espeto',
+  'Sushi': 'Arroz',
+  'Sashimi': 'Fatia',
+  'Temaki': 'Alga',
+  'Coxinha': 'Ponta',
+  'Pastel': 'Vento',
+  'Esfiha': 'Borda',
+  'Kibe': 'Bico',
+  'Pão de queijo': 'Casca',
+  'Sanduíche': 'Recheio',
+  'Sopa': 'Caldo',
+  'Salada': 'Tempero',
+  'Omelete': 'Dobra',
+  'Ovo frito': 'Gema',
+  'Bife': 'Fibra',
+  'Frango assado': 'Osso',
+  'Peixe': 'Espinha',
+  'Chocolate': 'Barra',
+  'Sorvete': 'Casquinha',
+  'Bolo': 'Cobertura',
+  'Torta': 'Massa',
+  'Pudim': 'Calda',
+  'Brigadeiro': 'Granulado',
+  'Beijinho': 'Cravo',
+  'Paçoca': 'Farelo',
+  'Chiclete': 'Bolha',
+  'Bala': 'Papel',
+  'Pirulito': 'Palito',
+  'Gelatina': 'Pó',
+  'Mousse': 'Bolhas',
+  'Panqueca': 'Disco',
+  'Waffle': 'Furos',
+  'Mel': 'Pote',
+  'Açúcar': 'Grão',
+  'Água': 'Reflexo',
+  'Suco': 'Jarra',
+  'Refrigerante': 'Gás',
+  'Café': 'Pó',
+  'Chá': 'Sachê',
+  'Leite': 'Nata',
+  'Cerveja': 'Espuma',
+  'Vinho': 'Rolha',
+  'Vodka': 'Garrafa',
+  'Whisky': 'Gelo',
+  'Champanhe': 'Rolha',
+  'Água de coco': 'Canudo',
+  'Limonada': 'Gelo',
+  'Milkshake': 'Canudo',
+  'Cachorro': 'Rabo',
+  'Gato': 'Bigode',
+  'Hamster': 'Bochecha',
+  'Coelho': 'Orelhas',
+  'Papagaio': 'Bico',
+  'Canário': 'Penas',
+  'Peixinho': 'Escamas',
+  'Cavalo': 'Crina',
+  'Vaca': 'Manchas',
+  'Boi': 'Chifre',
+  'Porco': 'Rabo',
+  'Galinha': 'Penas',
+  'Galo': 'Crista',
+  'Pato': 'Bico',
+  'Ovelha': 'Lã',
+  'Cabra': 'Barba',
+  'Burro': 'Orelhas',
+  'Leão': 'Juba',
+  'Tigre': 'Listras',
+  'Onça': 'Pintas',
+  'Elefante': 'Tromba',
+  'Girafa': 'Manchas',
+  'Zebra': 'Listras',
+  'Hipopótamo': 'Dentes',
+  'Rinoceronte': 'Chifre',
+  'Macaco': 'Rabo',
+  'Gorila': 'Peito',
+  'Urso': 'Pelos',
+  'Panda': 'Manchas',
+  'Lobo': 'Pelos',
+  'Raposa': 'Rabo',
+  'Canguru': 'Bolsa',
+  'Camelo': 'Corcovas',
+  'Veado': 'Chifres',
+  'Javali': 'Presas',
+  'Tubarão': 'Barbatana',
+  'Baleia': 'Cauda',
+  'Golfinho': 'Bico',
+  'Foca': 'Bigode',
+  'Pinguim': 'Asas',
+  'Polvo': 'Ventosas',
+  'Lula': 'Tentáculos',
+  'Caranguejo': 'Pinças',
+  'Lagosta': 'Antenas',
+  'Camarão': 'Antenas',
+  'Tartaruga': 'Casco',
+  'Jacaré': 'Escamas',
+  'Crocodilo': 'Dentes',
+  'Sapo': 'Pele',
+  'Águia': 'Garras',
+  'Falcão': 'Bico',
+  'Coruja': 'Olhos',
+  'Pombo': 'Penas',
+  'Gaivota': 'Bico',
+  'Avestruz': 'Pescoço',
+  'Pavão': 'Cauda',
+  'Flamingo': 'Pernas',
+  'Tucano': 'Bico',
+  'Borboleta': 'Antenas',
+  'Abelha': 'Ferrão',
+  'Formiga': 'Antenas',
+  'Mosca': 'Asas',
+  'Mosquito': 'Asas',
+  'Aranha': 'Pernas',
+  'Escorpião': 'Cauda',
+  'Barata': 'Antenas',
+  'Besouro': 'Casca',
+  'Minhoca': 'Anéis',
+  'Cobra': 'Pele',
+  'Médico': 'Jaleco',
+  'Enfermeiro': 'Seringa',
+  'Dentista': 'Cadeira',
+  'Veterinário': 'Consultório',
+  'Psicólogo': 'Poltrona',
+  'Professor': 'Lousa',
+  'Advogado': 'Pasta',
+  'Juiz': 'Martelo',
+  'Policial': 'Distintivo',
+  'Bombeiro': 'Capacete',
+  'Detetive': 'Lupa',
+  'Soldado': 'Farda',
+  'Piloto': 'Painel',
+  'Aeromoça': 'Carrinho',
+  'Astronauta': 'Capacete',
+  'Motorista': 'Volante',
+  'Taxista': 'Taxímetro',
+  'Caminhoneiro': 'Cabine',
+  'Mecânico': 'Graxa',
+  'Eletricista': 'Fios',
+  'Encanador': 'Cano',
+  'Pedreiro': 'Colher',
+  'Arquiteto': 'Papel',
+  'Engenheiro': 'Capacete',
+  'Pintor': 'Pincel',
+  'Carpinteiro': 'Serra',
+  'Jardineiro': 'Tesoura',
+  'Cozinheiro': 'Avental',
+  'Chef': 'Chapéu',
+  'Garçom': 'Bandeja',
+  'Padeiro': 'Farinha',
+  'Açougueiro': 'Faca',
+  'Agricultor': 'Chapéu',
+  'Pescador': 'Rede',
+  'Ator': 'Palco',
+  'Cantor': 'Microfone',
+  'Músico': 'Instrumento',
+  'Dançarino': 'Sapatilha',
+  'Escritor': 'Teclado',
+  'Jornalista': 'Microfone',
+  'Fotógrafo': 'Lente',
+  'Programador': 'Tela',
+  'Cientista': 'Microscópio',
+  'Político': 'Terno',
+  'Padre': 'Batina',
+  'Pastor': 'Bíblia',
+  'Mágico': 'Cartola',
+  'Palhaço': 'Nariz',
+  'Atleta': 'Uniforme',
+  'Futebol': 'Trave',
+  'Vôlei': 'Rede',
+  'Basquete': 'Aro',
+  'Tênis': 'Cadarço',
+  'Natação': 'Raia',
+  'Corrida': 'Faixa',
+  'Ciclismo': 'Guidão',
+  'Skate': 'Lixa',
+  'Patins': 'Freio',
+  'Surfe': 'Prancha',
+  'Judô': 'Faixa',
+  'Karatê': 'Kimono',
+  'Boxe': 'Ringue',
+  'Golfe': 'Buraco',
+  'Beisebol': 'Taco',
+  'Futebol Americano': 'Bola',
+  'Ginástica': 'Colchão',
+  'Dança': 'Espelho',
+  'Ioga': 'Tapete',
+  'Musculação': 'Barra',
+  'Xadrez': 'Tabuleiro',
+  'Dama': 'Casas',
+  'Baralho': 'Naipes',
+  'Dominó': 'Pontos',
+  'Videogame': 'Joystick',
+  'Quebra-cabeça': 'Encaixe',
+  'Palavras cruzadas': 'Quadrados',
+  'Sinuca': 'Caçapa',
+  'Boliche': 'Canaleta',
+  'Dardo': 'Ponta',
+  'Pipa': 'Linha',
+  'Esconde-esconde': 'Parede',
+  'Pega-pega': 'Toque',
+  'Acampar': 'Lona',
+  'Pescar': 'Anzol',
+  'Ler': 'Página',
+  'Pintar': 'Tinta',
+  'Desenhar': 'Traço',
+  'Tocar violão': 'Cordas',
+  'Tocar piano': 'Teclas',
+  'Tocar bateria': 'Pratos',
+  'Cantar': 'Letra',
+  'Cozinhar': 'Panela',
+  'Viajar': 'Passaporte',
+  'Tirar fotos': 'Flash',
+  'Assistir filmes': 'Tela',
+  'Ouvir música': 'Fone',
+  'Camiseta': 'Gola',
+  'Camisa': 'Botões',
+  'Blusa': 'Tecido',
+  'Jaqueta': 'Zíper',
+  'Casaco': 'Bolso',
+  'Moletom': 'Capuz',
+  'Suéter': 'Trama',
+  'Colete': 'Cava',
+  'Calça': 'Barra',
+  'Short': 'Elástico',
+  'Bermuda': 'Bolso',
+  'Saia': 'Bainha',
+  'Vestido': 'Alça',
+  'Terno': 'Lapela',
+  'Gravata': 'Nó',
+  'Smoking': 'Faixa',
+  'Pijama': 'Botão',
+  'Roupão': 'Faixa',
+  'Biquíni': 'Laço',
+  'Maiô': 'Decote',
+  'Sunga': 'Cordão',
+  'Calcinha': 'Renda',
+  'Cueca': 'Elástico',
+  'Meia': 'Lã',
+  'Sapato': 'Sola',
+  'Bota': 'Sola',
+  'Sandália': 'Fivela',
+  'Chinelo': 'Tiras',
+  'Salto alto': 'Bico',
+  'Chuteira': 'Travas',
+  'Boné': 'Aba',
+  'Chapéu': 'Copa',
+  'Touca': 'Dobra',
+  'Capacete': 'Viseira',
+  'Luva': 'Dedos',
+  'Cachecol': 'Franja',
+  'Cinto': 'Fivela',
+  'Carro': 'Volante',
+  'Moto': 'Guidão',
+  'Caminhão': 'Carroceria',
+  'Ônibus': 'Catraca',
+  'Bicicleta': 'Corrente',
+  'Patinete': 'Base',
+  'Trem': 'Vagão',
+  'Avião': 'Turbina',
+  'Helicóptero': 'Hélice',
+  'Barco': 'Casco',
+  'Navio': 'Chaminé',
+  'Iate': 'Convés',
+  'Submarino': 'Periscópio',
+  'Foguete': 'Bico',
+  'Balão': 'Cesto',
+  'Dirigível': 'Gôndola',
+  'Táxi': 'Letreiro',
+  'Uber': 'Mapa',
+  'Trator': 'Pneu',
+  'Ambulância': 'Maca',
+  'Viatura': 'Giroflex',
+  'Carro de bombeiro': 'Mangueira',
+  'Celular': 'Tela',
+  'Smartphone': 'Câmera',
+  'Tablet': 'Borda',
+  'Computador': 'Cabo',
+  'Notebook': 'Teclado',
+  'Teclado': 'Teclas',
+  'Mouse': 'Scroll',
+  'Monitor': 'Base',
+  'Impressora': 'Bandeja',
+  'Câmera': 'Disparador',
+  'Fone de ouvido': 'Fio',
+  'Microfone': 'Espuma',
+  'Caixa de som': 'Tela',
+  'Televisão': 'Controle',
+  'Controle remoto': 'Pilha',
+  'Robô': 'Metal',
+  'Drone': 'Câmera',
+  'Satélite': 'Painel',
+  'Internet': 'Cabo',
+  'Wi-Fi': 'Sinal',
+  'Bateria': 'Polo',
+  'Carregador': 'Plugue',
+  'Cabo USB': 'Conector',
+  'Pen drive': 'Tampa',
+  'Chuva': 'Poça',
+  'Sol': 'Raios',
+  'Vento': 'Movimento',
+  'Neve': 'Branco',
+  'Tempestade': 'Nuvens',
+  'Raio': 'Clarão',
+  'Trovão': 'Estrondo',
+  'Arco-íris': 'Arco',
+  'Furacão': 'Olho',
+  'Tornado': 'Funil',
+  'Terremoto': 'Rachadura',
+  'Tsunami': 'Onda',
+  'Eclipse': 'Sombra',
+  'Amanhecer': 'Horizonte',
+  'Pôr do sol': 'Horizonte',
+  'Noite': 'Escuro',
+  'Dia': 'Claridade',
+  'Calor': 'Suor',
+  'Frio': 'Arrepio',
+  'Fogo': 'Cinzas',
+  'Fumaça': 'Cheiro',
+  'Gelo': 'Cubo',
+  'Vapor': 'Branco',
+  'Areia': 'Grão',
+  'Terra': 'Marrom',
+  'Pedra': 'Dura',
+  'Ouro': 'Amarelo',
+  'Prata': 'Cinza',
+  'Diamante': 'Pontas',
+  'Fantasma': 'Lençol',
+  'Vampiro': 'Dentes',
+  'Lobisomem': 'Pelos',
+  'Zumbi': 'Pele',
+  'Bruxa': 'Chapéu',
+  'Fada': 'Varinha',
+  'Sereia': 'Escamas',
+  'Dragão': 'Escamas',
+  'Unicórnio': 'Crina',
+  'Alienígena': 'Olhos',
+  'Super-herói': 'Capa',
+  'Vilão': 'Risada',
+  'Múmia': 'Faixa',
+  'Gigante': 'Pegada',
+  'Anão': 'Barba',
+  'Elfo': 'Orelhas',
+  'Mago': 'Cajado',
+  'Terror': 'Grito',
+  'Comédia': 'Risada',
+  'Romance': 'Beijo',
+  'Ação': 'Explosão',
+  'Ficção Científica': 'Nave',
+  'Faroeste': 'Chapéu',
+  'Musical': 'Microfone',
+  'Desenho animado': 'Traço',
+  'Anime': 'Olhos',
+  'Mangá': 'Preto e Branco',
+  'Gibi': 'Balão',
+  'Papai Noel': 'Saco',
+  'Jesus Cristo': 'Cruz',
+  'Anjo': 'Auréola',
+  'Menino Jesus': 'Palha',
+  'Reis Magos': 'Camelo',
+  'Rena': 'Chifres',
+  'Família': 'Abraço',
+  'Árvore de Natal': 'Estrela',
+  'Presentes': 'Fita',
+  'Luzes': 'Fio',
+  'Pisca-pisca': 'Lâmpada',
+  'Estrela': 'Pontas',
+  'Sino': 'Metal',
+  'Vela': 'Pavio',
+  'Guirlanda': 'Folhas',
+  'Bola de Natal': 'Gancho',
+  'Presépio': 'Palha',
+  'Trenó': 'Madeira',
+  'Chaminé': 'Tijolo',
+  'Boneco de neve': 'Graveto',
+  'Floco de neve': 'Pontas',
+  'Gorro': 'Pompom',
+  'Festão': 'Brilho',
+  'Ceia': 'Mesa',
+  'Peru': 'Osso',
+  'Panetone': 'Papel',
+  'Rabanada': 'Açúcar',
+  'Uva-passa': 'Rugas',
+  'Nozes': 'Casca',
+  'Castanha': 'Casca',
+  'Vinho quente': 'Cravo',
+  'Canções natalinas': 'Letra',
+  'Cartão de Natal': 'Envelope',
+  'Tradição': 'Repetição',
+  'Véspera': 'Noite',
+  'Amor': 'Coração',
+  'Paz': 'Pomba',
+  'Esperança': 'Verde',
+  'Alegria': 'Sorriso',
+  'União': 'Mãos',
+  'Magia': 'Cartola',
+  'Perdão': 'Abraço',
+  'Generosidade': 'Mão',
+  'Harmonia': 'Música',
+  'Fraternidade': 'Abraço',
+  'Reflexão': 'Espelho',
+  'Gratidão': 'Sorriso',
+  'Renovação': 'Ciclo'
+};
 function setupGameMode(mode: GameModeType, players: Player[], impostorId: string, selectedSubmode?: string, roomCode?: string, customWords?: string[], themeCode?: string): GameData {
   const code = roomCode || 'default';
   
@@ -396,7 +1075,7 @@ function setupGameMode(mode: GameModeType, players: Player[], impostorId: string
     
     case "palavras": {
       // Use pooled location for variety
-      const poolKey = `locais`;
+      const poolKey = `locais-${code}`;
       const location = getFromPool(poolKey, GAME_MODES.palavras.locais, wordPools, code);
       const availableRoles = shuffleArray([...GAME_MODES.palavras.funcoes]);
       const roles: Record<string, string> = {};
@@ -410,7 +1089,7 @@ function setupGameMode(mode: GameModeType, players: Player[], impostorId: string
     
     case "duasFaccoes": {
       // Use pooled pairs for variety
-      const poolKey = `faccoes`;
+      const poolKey = `faccoes-${code}`;
       const allPairs = GAME_MODES.duasFaccoes.pares;
       const pair = getFromPool(poolKey, allPairs, pairPools, code);
       const factionA = pair[0];
@@ -426,7 +1105,7 @@ function setupGameMode(mode: GameModeType, players: Player[], impostorId: string
     
     case "categoriaItem": {
       // Create combinations of category+item and pool them
-      const poolKey = `categoria-item`;
+      const poolKey = `categoria-item-${code}`;
       const allCombinations: { category: string; item: string }[] = [];
       for (const [cat, items] of Object.entries(GAME_MODES.categoriaItem.categorias)) {
         for (const item of items) {
@@ -496,6 +1175,106 @@ export async function registerRoutes(
         ws.send(message);
       }
     });
+  }
+
+  // Bot auto-vote system
+  async function scheduleBotVotes(roomCode: string, bots: Player[]) {
+    const delay = 3000 + Math.random() * 5000;
+    
+    setTimeout(async () => {
+      const room = await storage.getRoom(roomCode);
+      if (!room || room.status !== 'playing') return;
+      
+      const humanPlayers = room.players.filter(p => !p.name.startsWith('Bot '));
+      if (humanPlayers.length === 0) return;
+      
+      for (const bot of bots) {
+        const randomDelay = Math.random() * 3000;
+        
+        setTimeout(async () => {
+          const currentRoom = await storage.getRoom(roomCode);
+          if (!currentRoom || currentRoom.status !== 'playing') return;
+          
+          const target = humanPlayers[Math.floor(Math.random() * humanPlayers.length)];
+          const existingVotes = currentRoom.gameData?.votes || [];
+          const alreadyVoted = existingVotes.some(v => v.playerId === bot.uid);
+          
+          if (!alreadyVoted) {
+            const newVotes = [...existingVotes, { 
+              playerId: bot.uid, 
+              playerName: bot.name,
+              targetId: target.uid,
+              targetName: target.name
+            }];
+            
+            const updatedRoom = await storage.updateRoom(roomCode, {
+              gameData: {
+                ...currentRoom.gameData,
+                votes: newVotes
+              }
+            });
+            
+            if (updatedRoom) {
+              broadcastToRoom(roomCode, { type: 'room-update', room: updatedRoom });
+              console.log(`[Bot Vote] ${bot.name} voted for ${target.name}`);
+            }
+          }
+        }, randomDelay);
+      }
+    }, delay);
+  }
+
+  // Bot auto-answer system
+  async function scheduleBotAnswers(roomCode: string, bots: Player[]) {
+    const delay = 2000 + Math.random() * 3000;
+    const botAnswers = [
+      "Interessante pergunta...",
+      "Deixa eu pensar...",
+      "Hmm, difícil escolher",
+      "Acho que seria...",
+      "Com certeza!",
+      "Não tenho certeza",
+      "Talvez sim, talvez não",
+      "Depende do dia"
+    ];
+    
+    setTimeout(async () => {
+      const room = await storage.getRoom(roomCode);
+      if (!room || room.status !== 'playing' || room.gameMode !== 'perguntasDiferentes') return;
+      
+      for (const bot of bots) {
+        const randomDelay = Math.random() * 4000;
+        
+        setTimeout(async () => {
+          const currentRoom = await storage.getRoom(roomCode);
+          if (!currentRoom || currentRoom.status !== 'playing') return;
+          
+          const existingAnswers = currentRoom.gameData?.answers || [];
+          const alreadyAnswered = existingAnswers.some(a => a.playerId === bot.uid);
+          
+          if (!alreadyAnswered) {
+            const randomAnswer = botAnswers[Math.floor(Math.random() * botAnswers.length)];
+            const newAnswers = [...existingAnswers, { 
+              playerId: bot.uid, 
+              playerName: bot.name,
+              answer: randomAnswer
+            }];
+            
+            const updatedRoom = await storage.updateRoom(roomCode, {
+              gameData: {
+                ...currentRoom.gameData,
+                answers: newAnswers
+              }
+            });
+            
+            if (updatedRoom) {
+              broadcastToRoom(roomCode, { type: 'room-update', room: updatedRoom });
+              console.log(`[Bot Answer] ${bot.name} answered: "${randomAnswer}"`);
+            }
+          }
+        }, randomDelay);
+      }
+    }, delay);
   }
 
   // Mark a player as disconnected (but keep them in the room - they can reconnect)
@@ -890,6 +1669,20 @@ export async function registerRoutes(
           }
         }
 
+        // Handle host entering game config screen
+        if (data.type === 'host-game-config' && data.roomCode) {
+          const roomCode = data.roomCode as string;
+          // Broadcast to all players in the room
+          broadcastToRoom(roomCode, { type: 'host-game-config' });
+        }
+
+        // Handle host going back to mode select from game config
+        if (data.type === 'host-back-to-mode-select' && data.roomCode) {
+          const roomCode = data.roomCode as string;
+          // Broadcast to all players in the room
+          broadcastToRoom(roomCode, { type: 'host-back-to-mode-select' });
+        }
+
         // Handle trigger speaking order wheel - broadcast to all players in room
         if (data.type === 'trigger-speaking-order' && data.roomCode) {
           const roomCode = data.roomCode as string;
@@ -1020,7 +1813,20 @@ export async function registerRoutes(
           });
         }
       } catch (error) {
-        console.error('WebSocket error:', error);
+        console.error('[WebSocket Message Error]:', error);
+        console.error('[WebSocket Message Error] Stack:', error instanceof Error ? error.stack : 'No stack trace');
+        // Send error back to client
+        try {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ 
+              type: 'error', 
+              message: 'Failed to process message',
+              details: error instanceof Error ? error.message : String(error)
+            }));
+          }
+        } catch (sendError) {
+          console.error('[WebSocket] Failed to send error message:', sendError);
+        }
       }
     });
 
@@ -1028,13 +1834,22 @@ export async function registerRoutes(
       console.log(`[Close] WebSocket closed for player ${currentPlayerId} in room ${currentRoomCode}`);
       
       if (currentRoomCode && currentPlayerId) {
-        // Mark player as disconnected_pending first
-        await markPlayerDisconnected(ws, currentRoomCode, currentPlayerId);
-        // Schedule hard exit removal after grace period
-        // This handles cases where connection was lost unexpectedly (not intentional leave)
-        // If player reconnects within grace period, the timer is cancelled
-        scheduleHardExitRemoval(currentRoomCode, currentPlayerId);
+        try {
+          // Mark player as disconnected_pending first
+          await markPlayerDisconnected(ws, currentRoomCode, currentPlayerId);
+          // Schedule hard exit removal after grace period
+          // This handles cases where connection was lost unexpectedly (not intentional leave)
+          // If player reconnects within grace period, the timer is cancelled
+          scheduleHardExitRemoval(currentRoomCode, currentPlayerId);
+        } catch (error) {
+          console.error('[WebSocket Close Error]:', error);
+        }
       }
+    });
+
+    ws.on('error', (error) => {
+      console.error('[WebSocket Error]:', error);
+      console.error('[WebSocket Error] Player:', currentPlayerId, 'Room:', currentRoomCode);
     });
   });
 
@@ -1137,9 +1952,37 @@ export async function registerRoutes(
         gameData: null,
       });
 
+      console.log(`[Room Created] Code: ${code}, Host: ${hostName} (${hostId})`);
+      
+      // Auto-add bots for admin testing
+      if (hostName === "testeadm26") {
+        console.log(`[Admin Mode] Detected admin user, adding 4 bots to room ${code}`);
+        const botNames = ["Bot Alpha", "Bot Beta", "Bot Gamma", "Bot Delta"];
+        
+        for (const botName of botNames) {
+          const botId = `bot-${randomBytes(4).toString('hex')}`;
+          const botPlayer: Player = { 
+            uid: botId, 
+            name: botName, 
+            connected: true 
+          };
+          
+          await storage.addPlayerToRoom(code, botPlayer);
+          console.log(`[Admin Mode] Added bot: ${botName} (${botId})`);
+        }
+        
+        // Get updated room with bots
+        const updatedRoom = await storage.getRoom(code);
+        if (updatedRoom) {
+          broadcastToRoom(code, { type: 'room-update', room: updatedRoom });
+          return res.json(updatedRoom);
+        }
+      }
+      
       res.json(room);
     } catch (error) {
-      res.status(400).json({ error: "Failed to create room" });
+      console.error('[Room Create Error]:', error);
+      res.status(400).json({ error: "Failed to create room", details: error instanceof Error ? error.message : String(error) });
     }
   });
 
@@ -1151,13 +1994,17 @@ export async function registerRoutes(
         playerName: z.string(),
       }).parse(req.body);
 
-      const room = await storage.getRoom(code.toUpperCase());
+      const roomCode = code.toUpperCase();
+      console.log(`[Room Join] Player ${playerName} (${playerId}) attempting to join room ${roomCode}`);
+
+      const room = await storage.getRoom(roomCode);
       if (!room) {
+        console.log(`[Room Join] Room ${roomCode} not found`);
         return res.status(404).json({ error: "Room not found" });
       }
 
       // Cancel any pending empty room deletion since someone is joining
-      cancelEmptyRoomDeletion(code.toUpperCase());
+      cancelEmptyRoomDeletion(roomCode);
 
       // If room is already playing, mark new player as waiting for game to end
       const isGameInProgress = room.status === 'playing';
@@ -1167,25 +2014,32 @@ export async function registerRoutes(
         waitingForGame: isGameInProgress,
         connected: true  // New players start as connected
       };
-      const updatedRoom = await storage.addPlayerToRoom(code.toUpperCase(), player);
+      const updatedRoom = await storage.addPlayerToRoom(roomCode, player);
 
       if (updatedRoom) {
-        broadcastToRoom(code.toUpperCase(), { type: 'room-update', room: updatedRoom });
+        console.log(`[Room Join] Player ${playerName} successfully joined room ${roomCode}`);
+        broadcastToRoom(roomCode, { type: 'room-update', room: updatedRoom });
       }
 
       res.json(updatedRoom);
     } catch (error) {
-      res.status(400).json({ error: "Failed to join room" });
+      console.error('[Room Join Error]:', error);
+      res.status(400).json({ error: "Failed to join room", details: error instanceof Error ? error.message : String(error) });
     }
   });
 
   app.post("/api/rooms/:code/start", async (req, res) => {
     try {
       const { code } = req.params;
-      const { gameMode, selectedSubmode, themeCode } = z.object({
+      const { gameMode, selectedSubmode, themeCode, gameConfig } = z.object({
         gameMode: z.enum(["palavraSecreta", "palavras", "duasFaccoes", "categoriaItem", "perguntasDiferentes", "palavraComunidade"]),
         selectedSubmode: z.string().optional(),
-        themeCode: z.string().optional()
+        themeCode: z.string().optional(),
+        gameConfig: z.object({
+          impostorCount: z.number().min(1).max(5),
+          enableHints: z.boolean(),
+          firstPlayerHintOnly: z.boolean()
+        }).optional()
       }).parse(req.body);
       
       const room = await storage.getRoom(code.toUpperCase());
@@ -1230,10 +2084,61 @@ export async function registerRoutes(
         }
       }
 
-      const impostorIndex = Math.floor(Math.random() * connectedPlayers.length);
-      const impostorId = connectedPlayers[impostorIndex].uid;
+      // Determine number of impostors (default 1 for backward compatibility)
+      const impostorCount = gameConfig?.impostorCount || 1;
+      
+      // Validate impostor count
+      if (impostorCount >= connectedPlayers.length) {
+        return res.status(400).json({ 
+          error: "Too many impostors for player count",
+          impostorCount,
+          playerCount: connectedPlayers.length
+        });
+      }
+      
+      // Select random impostors
+      const shuffledPlayers = [...connectedPlayers].sort(() => Math.random() - 0.5);
+      const impostorIds = shuffledPlayers.slice(0, impostorCount).map(p => p.uid);
+      const impostorId = impostorIds[0]; // Keep first impostor as primary for backward compatibility
+      
+      console.log(`[StartGame] Selected ${impostorCount} impostor(s):`, impostorIds);
       
       const gameData = setupGameMode(gameMode, connectedPlayers, impostorId, selectedSubmode, code.toUpperCase(), customWords, themeCode);
+      
+      // Store game config in gameData for later use
+      console.log(`[StartGame] gameConfig received:`, gameConfig);
+      console.log(`[StartGame] gameMode: ${gameMode}, themeCode: ${themeCode}, word: ${gameData.word}`);
+      
+      if (gameConfig) {
+        gameData.gameConfig = gameConfig;
+        gameData.impostorIds = impostorIds;
+        
+        console.log(`[StartGame] Checking hint conditions:`, {
+          enableHints: gameConfig.enableHints,
+          isPalavraSecreta: gameMode === 'palavraSecreta',
+          noThemeCode: !themeCode,
+          hasWord: !!gameData.word
+        });
+        
+        // Add hint for impostor if enabled and it's classic palavraSecreta
+        // Note: firstPlayerHintOnly logic will be handled on frontend based on speaking order
+        if (gameConfig.enableHints && gameMode === 'palavraSecreta' && !themeCode && gameData.word) {
+          const hint = WORD_HINTS[gameData.word];
+          console.log(`[StartGame] Looking for hint for word "${gameData.word}":`, hint);
+          if (hint) {
+            gameData.hint = hint;
+            console.log(`[StartGame] ✅ Added hint for word "${gameData.word}": "${hint}"`);
+          } else {
+            console.log(`[StartGame] ⚠️ No hint found for word "${gameData.word}"`);
+          }
+        } else {
+          console.log(`[StartGame] ❌ Hint conditions not met, skipping hint`);
+        }
+      } else {
+        console.log(`[StartGame] ⚠️ No gameConfig provided, using defaults`);
+        // Set default values for backward compatibility
+        gameData.impostorIds = impostorIds;
+      }
       
       const modeInfo = GAME_MODES[gameMode];
 
@@ -1248,6 +2153,18 @@ export async function registerRoutes(
 
       if (updatedRoom) {
         broadcastToRoom(code.toUpperCase(), { type: 'room-update', room: updatedRoom });
+        
+        // Schedule bot actions if there are bots in the room
+        const bots = updatedRoom.players.filter(p => p.name.startsWith('Bot '));
+        if (bots.length > 0) {
+          console.log(`[Bot System] Scheduling auto-actions for ${bots.length} bots`);
+          scheduleBotVotes(code.toUpperCase(), bots);
+          
+          // Also schedule answers for "Perguntas Diferentes" mode
+          if (gameMode === 'perguntasDiferentes') {
+            scheduleBotAnswers(code.toUpperCase(), bots);
+          }
+        }
       }
 
       res.json(updatedRoom);
@@ -1419,6 +2336,14 @@ export async function registerRoutes(
         return res.status(400).json({ error: "No game in progress" });
       }
 
+      // Prevent starting voting if already started
+      if (room.gameData.votingStarted === true) {
+        console.log(`[Start Voting] Voting already started for room ${code}`);
+        return res.json(room); // Return current room state
+      }
+
+      console.log(`[Start Voting] Starting voting for room ${code}`);
+
       const updatedRoom = await storage.updateRoom(code.toUpperCase(), {
         gameData: {
           ...room.gameData,
@@ -1433,6 +2358,7 @@ export async function registerRoutes(
 
       res.json(updatedRoom);
     } catch (error) {
+      console.error('[Start Voting] Error:', error);
       res.status(400).json({ error: "Failed to start voting" });
     }
   });
@@ -1597,7 +2523,7 @@ export async function registerRoutes(
   // Payment Routes - Mercado Pago PIX
   const createPaymentSchema = z.object({
     titulo: z.string().min(3, "Título deve ter pelo menos 3 caracteres").max(50, "Título deve ter no máximo 50 caracteres"),
-    palavras: z.array(z.string().min(1)).min(10, "Deve ter no mínimo 10 palavras").max(20, "Deve ter no máximo 20 palavras"),
+    palavras: z.array(z.string().min(1)).min(7, "Deve ter no mínimo 7 palavras").max(25, "Deve ter no máximo 25 palavras"),
     autor: z.string().min(2, "Nome do autor deve ter pelo menos 2 caracteres").max(30, "Nome do autor deve ter no máximo 30 caracteres"),
     isPublic: z.boolean().optional().default(true)
   });
@@ -1659,6 +2585,100 @@ export async function registerRoutes(
       }
       console.error('[Payment Route] Error:', error);
       res.status(500).json({ error: "Erro interno ao processar pagamento" });
+    }
+  });
+
+  // Donation Payment Route
+  const createDonationSchema = z.object({
+    donorName: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(50, "Nome deve ter no máximo 50 caracteres"),
+    message: z.string().max(200, "Mensagem deve ter no máximo 200 caracteres").optional(),
+    amount: z.number().min(1, "Valor mínimo é R$ 1,00").max(1000, "Valor máximo é R$ 1.000,00")
+  });
+
+  app.post("/api/donations/create", async (req, res) => {
+    try {
+      const validatedData = createDonationSchema.parse(req.body);
+      
+      const donationData: DonationData = {
+        donorName: validatedData.donorName,
+        message: validatedData.message,
+        amount: validatedData.amount
+      };
+      
+      const paymentResult = await createDonationPayment(donationData);
+      
+      if (!paymentResult.success) {
+        return res.status(400).json({ 
+          error: paymentResult.error || "Falha ao criar pagamento" 
+        });
+      }
+      
+      console.log('[Donation] Created payment:', paymentResult.paymentId, 'for donor:', donationData.donorName);
+      
+      res.json({
+        success: true,
+        paymentId: paymentResult.paymentId,
+        qrCode: paymentResult.qrCode,
+        qrCodeBase64: paymentResult.qrCodeBase64,
+        ticketUrl: paymentResult.ticketUrl,
+        expirationDate: paymentResult.expirationDate
+      });
+      
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ 
+          error: "Dados inválidos", 
+          details: error.errors 
+        });
+      }
+      console.error('[Donation Route] Error:', error);
+      res.status(500).json({ error: "Erro interno ao processar doação" });
+    }
+  });
+
+  // Donation status check
+  app.get("/api/donations/status/:paymentId", async (req, res) => {
+    try {
+      const paymentId = parseInt(req.params.paymentId);
+      if (isNaN(paymentId)) {
+        return res.status(400).json({ error: "ID de pagamento inválido" });
+      }
+      
+      const paymentInfo = await getPaymentStatus(paymentId);
+      res.json({ status: paymentInfo.status });
+    } catch (error) {
+      console.error('[Donation Status] Error:', error);
+      res.status(500).json({ error: "Erro ao verificar status" });
+    }
+  });
+
+  // Webhook for donations
+  app.post("/webhook/donation", async (req, res) => {
+    try {
+      res.status(200).send('OK');
+      
+      const { type, action, data } = req.body;
+      console.log('[Donation Webhook] Received:', { type, action, data });
+      
+      const isPaymentNotification = 
+        type === 'payment' || 
+        (action && action.startsWith('payment.')) ||
+        (type && type.startsWith('payment.'));
+      
+      if (!isPaymentNotification) {
+        return;
+      }
+      
+      const paymentId = data?.id;
+      if (!paymentId) {
+        return;
+      }
+      
+      const paymentInfo = await getPaymentStatus(paymentId);
+      console.log('[Donation Webhook] Payment status:', paymentInfo.status, 'for ID:', paymentId);
+      
+    } catch (error) {
+      console.error('[Donation Webhook] Error:', error);
     }
   });
 
@@ -1874,13 +2894,10 @@ export async function registerRoutes(
       }
       
       if (email === adminEmail && password === adminPassword) {
-        // Generate a simple session token
+        // Generate a cryptographically secure token and store it server-side
         const token = randomBytes(32).toString('hex');
-        // Store in session if available, otherwise just return the token
-        if (req.session) {
-          (req.session as any).adminToken = token;
-          (req.session as any).isAdmin = true;
-        }
+        storeAdminToken(token);
+        
         console.log('[Admin] Login successful');
         return res.json({ success: true, token });
       }
@@ -1893,17 +2910,71 @@ export async function registerRoutes(
     }
   });
   
-  // Admin middleware to verify admin token
+  // Admin logout endpoint - revokes the token server-side
+  app.post("/api/admin/logout", (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const token = authHeader.substring(7);
+        revokeAdminToken(token);
+      }
+      console.log('[Admin] Logout successful - token revoked');
+      res.json({ success: true });
+    } catch (error) {
+      console.error('[Admin] Logout error:', error);
+      res.status(400).json({ error: "Erro no logout" });
+    }
+  });
+  
+  // Admin middleware - validates token against server-side store
   const verifyAdmin = (req: any, res: any, next: any) => {
     const authHeader = req.headers.authorization;
-    const sessionAdmin = req.session?.isAdmin;
     
-    if (sessionAdmin || (authHeader && authHeader.startsWith('Bearer '))) {
-      next();
-    } else {
-      res.status(401).json({ error: "Não autorizado" });
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7);
+      if (token && isValidAdminToken(token)) {
+        next();
+        return;
+      }
     }
+    
+    res.status(401).json({ error: "Não autorizado" });
   };
+
+  // Verify token endpoint - client calls this on page load to check if stored token is still valid
+  app.get("/api/admin/verify", verifyAdmin, (_req, res) => {
+    res.json({ valid: true });
+  });
+
+  // Analytics routes
+  app.use('/api/analytics', createAnalyticsRouter(verifyAdmin));
+
+  // Dashboard Stats API
+  app.get("/api/admin/stats", verifyAdmin, async (req, res) => {
+    try {
+      const rooms = await storage.getAllRooms();
+      const themes = await storage.getAllThemes();
+      const users = await storage.getAllUsers();
+
+      res.json({
+        totalRooms: rooms.length,
+        activeRooms: rooms.filter(r => r.status === 'playing').length,
+        totalPlayers: rooms.reduce((acc, r) => acc + r.players.length, 0),
+        totalThemes: themes.length,
+        totalUsers: users.length,
+        rooms: rooms.map(r => ({
+          code: r.code,
+          players: r.players.length,
+          status: r.status,
+          mode: r.gameMode,
+          createdAt: r.createdAt
+        }))
+      });
+    } catch (error) {
+      console.error("[Admin Stats] Error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
   
   // Get all rooms for admin dashboard (protected)
   app.get("/api/admin/rooms", verifyAdmin, async (req, res) => {
@@ -2000,6 +3071,469 @@ export async function registerRoutes(
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch post" });
     }
+  });
+
+  // Agora.io token generation endpoint
+  app.post("/api/agora/token", (req, res) => {
+    try {
+      const { channelName, uid } = req.body;
+      
+      if (!channelName) {
+        return res.status(400).json({ error: "channelName is required" });
+      }
+
+      const AGORA_APP_ID = '0afca49f230e4f2b86c975ef2689c383';
+      const AGORA_APP_CERTIFICATE = '8bb27e4982ff430cba1fb6d25e9cbc3c';
+      
+      // Token expires in 24 hours
+      const expirationTimeInSeconds = 86400;
+      const currentTimestamp = Math.floor(Date.now() / 1000);
+      const privilegeExpiredTs = currentTimestamp + expirationTimeInSeconds;
+      
+      // Use provided uid or 0 for dynamic uid assignment
+      const uidNum = uid ? parseInt(uid, 10) : 0;
+      
+      const token = RtcTokenBuilder.buildTokenWithUid(
+        AGORA_APP_ID,
+        AGORA_APP_CERTIFICATE,
+        channelName,
+        uidNum,
+        RtcRole.PUBLISHER,
+        privilegeExpiredTs,
+        privilegeExpiredTs
+      );
+
+      res.json({ token, appId: AGORA_APP_ID });
+    } catch (err) {
+      console.error('[Agora Token Error]:', err);
+      res.status(500).json({ error: "Failed to generate token" });
+    }
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // DESENHO DO IMPOSTOR — Drawing Game (separate from main game)
+  // ═══════════════════════════════════════════════════════════════
+
+  type DrawingPlayer = { uid: string; name: string; connected?: boolean };
+  type DrawingPlayerVote = { playerId: string; playerName: string; targetId: string; targetName: string };
+  type DrawingGameData = {
+    word?: string;
+    impostorIds?: string[];
+    drawingOrder?: string[];
+    currentDrawerIndex?: number;
+    currentDrawerId?: string;
+    turnTimeLimit?: number;
+    canvasSnapshot?: string;
+    votes?: DrawingPlayerVote[];
+    votingStarted?: boolean;
+    votesRevealed?: boolean;
+  };
+  type DrawingRoom = {
+    code: string;
+    hostId: string;
+    status: string; // waiting | sorting | drawing | roundEnd | discussion | voting | result
+    gameData: DrawingGameData | null;
+    players: DrawingPlayer[];
+    createdAt: string;
+  };
+
+  const drawingRooms = new Map<string, DrawingRoom>();
+  const drawingWss = new WebSocketServer({ noServer: true });
+  const drawingRoomConnections = new Map<string, Set<WebSocket>>();
+  const drawingPlayerConnections = new Map<WebSocket, { roomCode: string; playerId?: string }>();
+
+  // Drawing words pool
+  const DRAWING_WORDS = [
+    "Âncora", "Foguete", "Guitarra", "Bicicleta", "Castelo", "Dragão",
+    "Elefante", "Flor", "Girafa", "Helicóptero", "Iglú", "Jacaré",
+    "Leão", "Montanha", "Navio", "Óculos", "Pirâmide", "Queijo",
+    "Robô", "Sorvete", "Tubarão", "Unicórnio", "Vulcão", "Xícara",
+    "Abacaxi", "Baleia", "Cactus", "Diamante", "Estrela", "Fantasma",
+    "Garrafa", "Hambúrguer", "Ilha", "Joaninha", "Koala", "Lâmpada",
+    "Morcego", "Ninja", "Ovelha", "Pinguim", "Raio", "Sereia",
+    "Tartaruga", "Urso", "Violão", "Aranha", "Coroa", "Espada"
+  ];
+
+  function generateDrawingRoomCode(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    return code;
+  }
+
+  /** Fisher-Yates shuffle — unbiased random permutation */
+  function shuffleArray<T>(array: T[]): T[] {
+    const arr = [...array];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function broadcastToDrawingRoom(roomCode: string, data: unknown) {
+    const connections = drawingRoomConnections.get(roomCode);
+    if (!connections) return;
+    const message = JSON.stringify(data);
+    connections.forEach(ws => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(message);
+    });
+  }
+
+  // REST: Create drawing room
+  app.post("/api/drawing-rooms", (req, res) => {
+    const { hostId, playerName } = req.body;
+    if (!hostId || !playerName) return res.status(400).json({ error: "Missing hostId or playerName" });
+
+    let code = generateDrawingRoomCode();
+    while (drawingRooms.has(code)) code = generateDrawingRoomCode();
+
+    const room: DrawingRoom = {
+      code,
+      hostId,
+      status: 'waiting',
+      gameData: null,
+      players: [{ uid: hostId, name: playerName, connected: true }],
+      createdAt: new Date().toISOString(),
+    };
+    drawingRooms.set(code, room);
+    console.log(`[Drawing] Room ${code} created by ${playerName}`);
+    res.json(room);
+  });
+
+  // REST: Join drawing room
+  app.post("/api/drawing-rooms/:code/join", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const { playerId, playerName } = req.body;
+    const room = drawingRooms.get(code);
+    if (!room) return res.status(404).json({ error: "Room not found" });
+
+    const existing = room.players.find(p => p.uid === playerId);
+    if (existing) {
+      existing.connected = true;
+      existing.name = playerName;
+    } else {
+      room.players.push({ uid: playerId, name: playerName, connected: true });
+    }
+
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    broadcastToDrawingRoom(code, { type: 'player-joined', playerName });
+    console.log(`[Drawing] ${playerName} joined room ${code}`);
+    res.json(room);
+  });
+
+  // REST: Start drawing game
+  app.post("/api/drawing-rooms/:code/start", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const { turnTimeLimit = 30, theme = 'classico' } = req.body;
+    const room = drawingRooms.get(code);
+    if (!room) return res.status(404).json({ error: "Room not found" });
+
+    const activePlayers = room.players.filter(p => p.connected !== false);
+    if (activePlayers.length < 3) return res.status(400).json({ error: "Minimum 3 players" });
+
+    // Pick impostor (random player)
+    const impostorId = activePlayers[Math.floor(Math.random() * activePlayers.length)].uid;
+
+    // Pick word from selected theme (falls back to classico)
+    const themeWords = PALAVRA_SECRETA_SUBMODES_DATA[theme] || PALAVRA_SECRETA_SUBMODES_DATA['classico'] || DRAWING_WORDS;
+    const word = themeWords[Math.floor(Math.random() * themeWords.length)];
+
+    // Drawing order — Fisher-Yates shuffle for uniform randomness
+    const drawingOrder = shuffleArray(activePlayers).map(p => p.uid);
+
+    room.status = 'sorting';
+    room.gameData = {
+      word,
+      impostorIds: [impostorId],
+      drawingOrder,
+      currentDrawerIndex: 0,
+      currentDrawerId: drawingOrder[0],
+      turnTimeLimit,
+      votes: [],
+      votingStarted: false,
+      votesRevealed: false,
+    };
+
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    console.log(`[Drawing] Game started in room ${code}, word: ${word}, impostor: ${impostorId}`);
+    res.json(room);
+  });
+
+  // REST: Transition from sorting to drawing (after roulette animation)
+  app.post("/api/drawing-rooms/:code/start-drawing", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    room.status = 'drawing';
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // REST: New drawing round (host wants another round)
+  app.post("/api/drawing-rooms/:code/new-round", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    // Restart turns with the same drawing order
+    room.gameData.currentDrawerIndex = 0;
+    room.gameData.currentDrawerId = room.gameData.drawingOrder![0];
+    room.status = 'drawing';
+
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    broadcastToDrawingRoom(code, {
+      type: 'drawing-turn-start',
+      drawerId: room.gameData.currentDrawerId,
+      turnIndex: 0,
+    });
+    console.log(`[Drawing] New round started in room ${code}`);
+    res.json(room);
+  });
+
+  // REST: Go to discussion (host decides no more rounds)
+  app.post("/api/drawing-rooms/:code/go-to-discussion", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    room.status = 'discussion';
+    room.gameData.currentDrawerId = undefined;
+    broadcastToDrawingRoom(code, { type: 'drawing-phase-end' });
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // REST: Start voting
+  app.post("/api/drawing-rooms/:code/start-voting", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    room.status = 'voting';
+    room.gameData.votingStarted = true;
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // REST: Vote
+  app.post("/api/drawing-rooms/:code/vote", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const { playerId, playerName, targetId, targetName } = req.body;
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    // Prevent duplicate votes
+    if (room.gameData.votes?.some(v => v.playerId === playerId)) {
+      return res.status(400).json({ error: "Already voted" });
+    }
+
+    room.gameData.votes = room.gameData.votes || [];
+    room.gameData.votes.push({ playerId, playerName, targetId, targetName });
+
+    // Check if all voted
+    const activePlayers = room.players.filter(p => p.connected !== false);
+    if (room.gameData.votes.length >= activePlayers.length) {
+      room.status = 'result';
+      room.gameData.votesRevealed = true;
+    }
+
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // REST: Reveal votes (host force)
+  app.post("/api/drawing-rooms/:code/reveal-votes", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room || !room.gameData) return res.status(404).json({ error: "Room not found" });
+
+    room.status = 'result';
+    room.gameData.votesRevealed = true;
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // REST: Reset room (back to lobby)
+  app.post("/api/drawing-rooms/:code/reset", (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room) return res.status(404).json({ error: "Room not found" });
+
+    room.status = 'waiting';
+    room.gameData = null;
+    broadcastToDrawingRoom(code, { type: 'drawing-room-update', room });
+    res.json(room);
+  });
+
+  // Admin: List drawing rooms
+  app.get("/api/admin/drawing-rooms", verifyAdmin, (_req, res) => {
+    try {
+      const rooms = Array.from(drawingRooms.values())
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 50);
+      res.json(rooms);
+    } catch (error) {
+      console.error('[Admin] Error fetching drawing rooms:', error);
+      res.status(500).json({ error: "Erro ao buscar salas de desenho" });
+    }
+  });
+
+  // Admin: Inspect specific drawing room
+  app.get("/api/admin/drawing-rooms/:code", verifyAdmin, (req, res) => {
+    const code = req.params.code.toUpperCase();
+    const room = drawingRooms.get(code);
+    if (!room) return res.status(404).json({ error: "Sala não encontrada" });
+    res.json(room);
+  });
+
+  // WebSocket: Drawing game
+  httpServer.on('upgrade', (request, socket, head) => {
+    if (request.url === '/drawing-ws') {
+      drawingWss.handleUpgrade(request, socket, head, (ws) => {
+        drawingWss.emit('connection', ws, request);
+      });
+    }
+  });
+
+  drawingWss.on('connection', (ws) => {
+    let currentRoomCode: string | null = null;
+    let currentPlayerId: string | null = null;
+
+    ws.on('message', (message) => {
+      try {
+        const data = JSON.parse(message.toString());
+
+        if (data.type === 'pong') return;
+
+        if (data.type === 'join-drawing-room' && data.roomCode && data.playerId) {
+          const roomCode = data.roomCode as string;
+          const playerId = data.playerId as string;
+          currentRoomCode = roomCode;
+          currentPlayerId = playerId;
+
+          if (!drawingRoomConnections.has(roomCode)) {
+            drawingRoomConnections.set(roomCode, new Set());
+          }
+          drawingRoomConnections.get(roomCode)!.add(ws);
+          drawingPlayerConnections.set(ws, { roomCode, playerId });
+
+          const room = drawingRooms.get(roomCode);
+          if (room) {
+            ws.send(JSON.stringify({ type: 'drawing-room-update', room }));
+          }
+        }
+
+        // Real-time stroke broadcast
+        if (data.type === 'draw-stroke' && data.roomCode && data.stroke) {
+          const connections = drawingRoomConnections.get(data.roomCode);
+          if (!connections) return;
+          const msg = JSON.stringify({ type: 'draw-stroke', stroke: data.stroke, playerId: data.playerId });
+          connections.forEach(client => {
+            if (client !== ws && client.readyState === WebSocket.OPEN) {
+              client.send(msg);
+            }
+          });
+        }
+
+        // Undo last stroke — broadcast to others
+        if (data.type === 'draw-undo' && data.roomCode) {
+          const connections = drawingRoomConnections.get(data.roomCode);
+          if (!connections) return;
+          const msg = JSON.stringify({ type: 'draw-undo' });
+          connections.forEach(client => {
+            if (client !== ws && client.readyState === WebSocket.OPEN) {
+              client.send(msg);
+            }
+          });
+        }
+
+        // Turn complete
+        if (data.type === 'drawing-turn-complete' && data.roomCode) {
+          const room = drawingRooms.get(data.roomCode);
+          if (!room || !room.gameData || !room.gameData.drawingOrder) return;
+
+          const nextIndex = (room.gameData.currentDrawerIndex || 0) + 1;
+
+          if (nextIndex >= room.gameData.drawingOrder.length) {
+            // All turns done — ask host if they want another round
+            room.status = 'roundEnd';
+            room.gameData.currentDrawerId = undefined;
+            broadcastToDrawingRoom(data.roomCode, { type: 'drawing-round-end' });
+          } else {
+            // Next turn
+            room.gameData.currentDrawerIndex = nextIndex;
+            room.gameData.currentDrawerId = room.gameData.drawingOrder[nextIndex];
+            broadcastToDrawingRoom(data.roomCode, {
+              type: 'drawing-turn-start',
+              drawerId: room.gameData.currentDrawerId,
+              turnIndex: nextIndex,
+            });
+          }
+
+          broadcastToDrawingRoom(data.roomCode, { type: 'drawing-room-update', room });
+        }
+
+        if (data.type === 'leave') {
+          const info = drawingPlayerConnections.get(ws);
+          if (info?.roomCode && info?.playerId) {
+            const room = drawingRooms.get(info.roomCode);
+            if (room) {
+              const player = room.players.find(p => p.uid === info.playerId);
+              if (player) {
+                broadcastToDrawingRoom(info.roomCode, { type: 'player-left', playerName: player.name });
+              }
+              room.players = room.players.filter(p => p.uid !== info.playerId);
+              if (room.players.length === 0) {
+                drawingRooms.delete(info.roomCode);
+              } else {
+                if (room.hostId === info.playerId) {
+                  room.hostId = room.players[0].uid;
+                }
+                broadcastToDrawingRoom(info.roomCode, { type: 'drawing-room-update', room });
+              }
+            }
+          }
+        }
+
+        if (data.type === 'disconnect_notice') {
+          const info = drawingPlayerConnections.get(ws);
+          if (info?.roomCode && info?.playerId) {
+            const room = drawingRooms.get(info.roomCode);
+            if (room) {
+              const player = room.players.find(p => p.uid === info.playerId);
+              if (player) player.connected = false;
+              broadcastToDrawingRoom(info.roomCode, { type: 'drawing-room-update', room });
+            }
+          }
+        }
+
+      } catch (error) {
+        console.error('[Drawing WS Error]:', error);
+      }
+    });
+
+    ws.on('close', () => {
+      const info = drawingPlayerConnections.get(ws);
+      if (info?.roomCode) {
+        const connections = drawingRoomConnections.get(info.roomCode);
+        if (connections) {
+          connections.delete(ws);
+          if (connections.size === 0) drawingRoomConnections.delete(info.roomCode);
+        }
+        // Mark player as disconnected
+        if (info.playerId) {
+          const room = drawingRooms.get(info.roomCode);
+          if (room) {
+            const player = room.players.find(p => p.uid === info.playerId);
+            if (player) player.connected = false;
+            broadcastToDrawingRoom(info.roomCode, { type: 'drawing-room-update', room });
+          }
+        }
+      }
+      drawingPlayerConnections.delete(ws);
+    });
   });
 
   return httpServer;

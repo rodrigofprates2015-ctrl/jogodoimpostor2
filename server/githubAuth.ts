@@ -20,6 +20,7 @@ export function getSession() {
   }
   
   const sessionConfig: session.SessionOptions = {
+    name: 'tikjogos.sid',
     secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
@@ -27,6 +28,7 @@ export function getSession() {
       httpOnly: true,
       secure: isProduction,
       maxAge: sessionTtl,
+      sameSite: 'lax',
     },
   };
 
@@ -34,7 +36,10 @@ export function getSession() {
     try {
       const pgStore = connectPg(session);
       const store = new pgStore({
-        conString: process.env.DATABASE_URL,
+        conObject: {
+          connectionString: process.env.DATABASE_URL,
+          ssl: { rejectUnauthorized: false },
+        },
         createTableIfMissing: true,
         ttl: sessionTtl,
         tableName: "sessions",
@@ -69,7 +74,7 @@ export async function setupAuth(app: Express) {
     });
 
     app.get("/api/auth/user", (_req, res) => {
-      res.status(401).json({ message: "Unauthorized" });
+      res.json(null);
     });
 
     return;
@@ -153,7 +158,7 @@ export async function setupAuth(app: Express) {
     if (req.isAuthenticated() && req.user) {
       res.json(req.user);
     } else {
-      res.status(401).json({ message: "Unauthorized" });
+      res.json(null);
     }
   });
 }

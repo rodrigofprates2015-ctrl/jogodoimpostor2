@@ -66,6 +66,7 @@
   --animate-fade-in: fadeIn 0.4s ease-out forwards;
   --animate-bounce-in: bounceIn 0.5s ease-out forwards;
   --animate-pulse-soft: pulseSoft 2s ease-in-out infinite;
+  --animate-scale-in: scaleIn 0.3s ease-out forwards;
   
   @keyframes fadeIn {
     from { opacity: 0; transform: translateY(10px); }
@@ -76,6 +77,11 @@
     0% { opacity: 0; transform: scale(0.8); }
     50% { transform: scale(1.05); }
     100% { opacity: 1; transform: scale(1); }
+  }
+  
+  @keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
   }
   
   @keyframes pulseSoft {
@@ -114,16 +120,19 @@
 @layer base {
   html {
     @apply h-full;
+    overflow-x: hidden;
   }
   
   body {
     @apply font-poppins min-h-screen;
     background: #2b6da8;
     color: white;
+    overflow-x: hidden;
   }
   
   #root {
     @apply min-h-screen flex flex-col;
+    overflow-x: hidden;
   }
 }
 
@@ -135,10 +144,30 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
+  /* Minimum touch target size for mobile accessibility */
+  @media (pointer: coarse) {
+    button, a, [role="button"], input[type="submit"] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+
+  /* Isolate ad containers from causing layout shifts on the rest of the page */
+  .adsense-container {
+    contain: layout style;
+    content-visibility: auto;
+  }
+
+
   
   /* Stage transition animations */
   .animate-stage-fade-in {
     animation: stageFadeIn 0.4s ease-out forwards;
+  }
+  
+  .animate-scale-in {
+    animation: scaleIn 0.3s ease-out forwards;
   }
 
   /* Main card with light blue border like mockup */
@@ -434,7 +463,7 @@
   /* Hero Banner - Oficina de Temas */
   .hero-banner {
     padding: 0;
-    text-align: left;
+    text-align: center;
     width: 100%;
     position: fixed;
     top: 0;
@@ -443,68 +472,62 @@
     cursor: pointer;
     transition: all 0.2s ease;
     overflow: hidden;
-    height: 80px;
-    background: linear-gradient(180deg, #e8a045 0%, #d89035 100%);
-    box-shadow: 0 4px 0 #b87020;
-  }
-
-  .hero-banner:hover {
-    background: linear-gradient(180deg, #f0b055 0%, #e0a045 100%);
-  }
-
-  .hero-banner-overlay {
-    padding: 0.75rem 1.5rem;
-    height: 100%;
+    height: 50px;
+    background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+    box-shadow: 0 4px 0 #047857;
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
   }
 
-  .hero-banner-text-small {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: rgba(255,255,255,0.9);
-    margin-bottom: 0.125rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .hero-banner:hover {
+    background: linear-gradient(90deg, #34d399 0%, #10b981 100%);
+    filter: brightness(1.05);
+  }
+
+  .hero-banner:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 #047857;
+  }
+
+  .hero-banner-overlay {
+    padding: 0.5rem 1rem;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
   }
 
   .hero-banner-text-main {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    font-size: 1.25rem;
-    font-weight: 700;
-    color: white;
-    line-height: 1.1;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-  }
-
-  .hero-banner-text-price {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: white;
-    margin-top: 0.125rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-family: "Changa One", sans-serif !important;
+    font-size: 1rem !important;
+    font-weight: 400 !important;
+    color: #ffffff !important;
+    line-height: 1 !important;
+    letter-spacing: 0.02em !important;
+    text-shadow: none !important;
+    text-transform: uppercase !important;
+    white-space: nowrap !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   @media (min-width: 768px) {
     .hero-banner {
-      height: 100px;
-    }
-    .hero-banner-overlay {
-      padding: 1rem 2rem;
-    }
-    .hero-banner-text-small {
-      font-size: 0.875rem;
+      height: 55px;
     }
     .hero-banner-text-main {
-      font-size: 1.75rem;
+      font-size: 1.5rem !important;
     }
-    .hero-banner-text-price {
-      font-size: 0.875rem;
+  }
+
+  @media (min-width: 1024px) {
+    .hero-banner {
+      height: 60px;
+    }
+    .hero-banner-text-main {
+      font-size: 1.8rem !important;
     }
   }
 }

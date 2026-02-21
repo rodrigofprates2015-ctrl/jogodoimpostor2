@@ -1,4 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+
+declare global {
+  interface Window {
+    adsbygoogle: any[];
+  }
+}
 
 interface AdBlockProps {
   slot: string;
@@ -8,15 +14,19 @@ interface AdBlockProps {
 }
 
 export function AdBlock({ slot, format = "auto", responsive = true, style }: AdBlockProps) {
+  const pushed = useRef(false);
+
   useEffect(() => {
-    try {
-      const win = window as any;
-      if (win.adsbygoogle && win.adsbygoogle.loaded !== true) {
-        (win.adsbygoogle = win.adsbygoogle || []).push({});
+    if (pushed.current) return;
+    const timer = setTimeout(() => {
+      try {
+        (window.adsbygoogle = window.adsbygoogle || []).push({});
+        pushed.current = true;
+      } catch (error) {
+        console.error('AdSense error:', error);
       }
-    } catch (error) {
-      console.error('AdSense error:', error);
-    }
+    }, 100);
+    return () => clearTimeout(timer);
   }, []);
 
   return (

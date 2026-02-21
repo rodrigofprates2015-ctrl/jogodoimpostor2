@@ -76,6 +76,12 @@ export type PlayerVote = {
   targetName: string;
 };
 
+export type GameConfig = {
+  impostorCount: number;
+  enableHints: boolean;
+  firstPlayerHintOnly: boolean;
+};
+
 export type GameData = {
   word?: string;
   location?: string;
@@ -93,6 +99,9 @@ export type GameData = {
   votes?: PlayerVote[];
   votingStarted?: boolean;
   votesRevealed?: boolean;
+  gameConfig?: GameConfig;
+  impostorIds?: string[];
+  hint?: string;
 };
 
 export const themes = pgTable("themes", {
@@ -136,3 +145,32 @@ export const insertThemeSchema = createInsertSchema(themes).omit({
 
 export type InsertTheme = z.infer<typeof insertThemeSchema>;
 export type Theme = typeof themes.$inferSelect;
+
+export const analyticsEvents = pgTable(
+  "analytics_events",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    visitorId: varchar("visitor_id", { length: 36 }).notNull(),
+    eventType: varchar("event_type", { length: 30 }).notNull(),
+    ipAddress: varchar("ip_address", { length: 45 }),
+    userAgent: text("user_agent"),
+    pagePath: varchar("page_path", { length: 500 }),
+    referrer: varchar("referrer", { length: 500 }),
+    deviceType: varchar("device_type", { length: 20 }),
+    browser: varchar("browser", { length: 50 }),
+    country: varchar("country", { length: 100 }),
+    city: varchar("city", { length: 100 }),
+    sessionDuration: varchar("session_duration", { length: 20 }),
+    roomCode: varchar("room_code", { length: 20 }),
+    gameMode: varchar("game_mode", { length: 50 }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_analytics_visitor_id").on(table.visitorId),
+    index("idx_analytics_event_type").on(table.eventType),
+    index("idx_analytics_created_at").on(table.createdAt),
+  ]
+);
+
+export type AnalyticsEvent = typeof analyticsEvents.$inferSelect;
+export type InsertAnalyticsEvent = typeof analyticsEvents.$inferInsert;

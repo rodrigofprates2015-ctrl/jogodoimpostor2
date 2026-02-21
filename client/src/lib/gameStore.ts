@@ -6,7 +6,13 @@ export type Player = {
   waitingForGame?: boolean;
 };
 
-export type GameStatus = 'home' | 'lobby' | 'modeSelect' | 'submodeSelect' | 'spinning' | 'playing';
+export type GameStatus = 'home' | 'lobby' | 'modeSelect' | 'gameConfig' | 'submodeSelect' | 'spinning' | 'playing';
+
+export type GameConfig = {
+  impostorCount: number;
+  enableHints: boolean;
+  firstPlayerHintOnly: boolean;
+};
 
 export type LobbyChatMessage = {
   id: string;
@@ -54,6 +60,9 @@ export type GameData = {
   answers?: PlayerAnswer[];
   answersRevealed?: boolean;
   crewQuestionRevealed?: boolean;
+  hint?: string;
+  gameConfig?: GameConfig;
+  impostorIds?: string[];
 };
 
 export type Room = {
@@ -85,6 +94,7 @@ export type GameState = {
   gameModes: GameMode[];
   selectedMode: GameModeType | null;
   submodeSelect: boolean;
+  gameConfig: GameConfig | null;
   notifications: Array<{ id: string; type: 'player-left' | 'player-joined' | 'player-reconnected' | 'host-changed' | 'disconnected' | 'player-kicked' | 'player-removed'; message: string }>;
   enteredDuringGame: boolean;
   isDisconnected: boolean;
@@ -102,10 +112,13 @@ export type GameState = {
   joinRoom: (code: string) => Promise<boolean>;
   selectMode: (mode: GameModeType) => void;
   startGame: (themeCode?: string) => Promise<void>;
+  startGameWithConfig: (config: GameConfig, themeCode?: string) => Promise<void>;
   returnToLobby: () => Promise<void>;
   leaveCurrentGame: () => Promise<void>;
   leaveGame: () => void;
   goToModeSelect: () => void;
+  goToGameConfig: () => void;
+  backToModeSelect: () => void;
   backToLobby: () => void;
   connectWebSocket: (code: string) => void;
   updateRoom: (room: Room) => void;
@@ -136,6 +149,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameModes: [],
   selectedMode: null,
   submodeSelect: false,
+  gameConfig: null,
   notifications: [],
   enteredDuringGame: false,
   isDisconnected: false,
@@ -198,9 +212,42 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().fetchGameModes();
   },
 
+  goToGameConfig: () => {
+    const { user, room, ws } = get();
+    set({ status: 'gameConfig' });
+    
+    // If host, broadcast to all players
+    if (room && user && room.hostId === user.uid && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ 
+        type: 'host-game-config',
+        roomCode: room.code
+      }));
+    }
+  },
+
+  backToModeSelect: () => {
+    const { user, room, ws } = get();
+    set({ status: 'modeSelect' });
+    
+    // If host, broadcast to all players
+    if (room && user && room.hostId === user.uid && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ 
+        type: 'host-back-to-mode-select',
+        roomCode: room.code
+      }));
+    }
+  },
+
   backToLobby: () => {
     const { user, room, ws } = get();
-    set({ status: 'lobby', selectedMode: null, submodeSelect: false, lobbyChatMessages: [] });
+    set({ status: 'lobby', selectedMode: null, submodeSelect: false, gameConfig: null, lobbyChatMessages: [] });
+    
+    // Clear sessionStorage to prevent auto-selection on next mode select
+    sessionStorage.removeItem('autoStartGame');
+    sessionStorage.removeItem('selectedThemeCode');
+    sessionStorage.removeItem('selectedGameMode');
+    sessionStorage.removeItem('selectedThemeId');
+    sessionStorage.removeItem('selectedCategory');
     
     // If host, broadcast to all players
     if (room && user && room.hostId === user.uid && ws && ws.readyState === WebSocket.OPEN) {
@@ -448,6 +495,14 @@ export const useGameStore = create<GameState>((set, get) => ({
             timestamp: data.timestamp
           });
         }
+        if (data.type === 'host-game-config') {
+          // Host is entering game config screen, all players should follow
+          set({ status: 'gameConfig' });
+        }
+        if (data.type === 'host-back-to-mode-select') {
+          // Host went back to mode select from game config
+          set({ status: 'modeSelect' });
+        }
       } catch (error) {
         console.error('WebSocket message error:', error);
       }
@@ -546,11 +601,18 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   createRoom: async () => {
     const { user } = get();
-    if (!user) return;
+    console.log('[CreateRoom] Called, user:', user);
+    
+    if (!user) {
+      console.log('[CreateRoom] No user, returning');
+      return;
+    }
 
+    console.log('[CreateRoom] Setting isLoading to true');
     set({ isLoading: true });
 
     try {
+      console.log('[CreateRoom] Fetching /api/rooms/create');
       const response = await fetch('/api/rooms/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -560,9 +622,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         }),
       });
 
+      console.log('[CreateRoom] Response status:', response.status);
+
       if (!response.ok) throw new Error('Failed to create room');
 
       const room: Room = await response.json();
+      console.log('[CreateRoom] Room created:', room.code);
       
       set({ 
         room,
@@ -573,7 +638,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().connectWebSocket(room.code);
 
     } catch (error) {
-      console.error('Error creating room:', error);
+      console.error('[CreateRoom] Error:', error);
       set({ isLoading: false });
     }
   },
@@ -655,6 +720,47 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  startGameWithConfig: async (config: GameConfig, themeCode?: string) => {
+    const { room, selectedMode } = get();
+    if (!room || !selectedMode) return;
+
+    try {
+      const requestBody: any = { 
+        gameMode: selectedMode,
+        gameConfig: config
+      };
+      
+      // If Palavra Secreta, add the selected submode
+      if (selectedMode === 'palavraSecreta') {
+        const submode = localStorage.getItem('selectedSubmode');
+        if (submode) {
+          requestBody.selectedSubmode = submode;
+        }
+        // Add custom theme code if provided
+        if (themeCode && themeCode.trim()) {
+          requestBody.themeCode = themeCode.trim().toUpperCase();
+        }
+      }
+      
+      // If Palavra Comunidade, add the theme code
+      if (selectedMode === 'palavraComunidade' && themeCode && themeCode.trim()) {
+        requestBody.themeCode = themeCode.trim().toUpperCase();
+      }
+
+      const response = await fetch(`/api/rooms/${room.code}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!response.ok) throw new Error('Failed to start game');
+
+    } catch (error) {
+      console.error('Error starting game:', error);
+      throw error;
+    }
+  },
+
   returnToLobby: async () => {
     const { room, user } = get();
     console.log('returnToLobby called, room:', room?.code, 'user:', user?.uid);
@@ -679,6 +785,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         
         const updatedRoom = await response.json();
         console.log('returnToLobby: Got updated room, status:', updatedRoom?.status);
+        
+        // Clear sessionStorage to prevent auto-selection on next mode select
+        sessionStorage.removeItem('autoStartGame');
+        sessionStorage.removeItem('selectedThemeCode');
+        sessionStorage.removeItem('selectedGameMode');
+        sessionStorage.removeItem('selectedThemeId');
+        sessionStorage.removeItem('selectedCategory');
         
         set({ 
           selectedMode: null,
@@ -719,6 +832,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       
       const updatedRoom = await response.json();
       console.log('leaveCurrentGame: Got updated room', updatedRoom);
+      
+      // Clear sessionStorage to prevent auto-selection on next mode select
+      sessionStorage.removeItem('autoStartGame');
+      sessionStorage.removeItem('selectedThemeCode');
+      sessionStorage.removeItem('selectedGameMode');
+      sessionStorage.removeItem('selectedThemeId');
+      sessionStorage.removeItem('selectedCategory');
       
       set({ 
         selectedMode: null,

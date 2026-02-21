@@ -3,8 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Search, Plus, Heart, Play, TrendingUp, Clock, Star, Sparkles, ArrowLeft, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import backgroundImg from "@assets/background_natal_1765071997985.png";
-import logoTikjogos from "@assets/logo tikjogos_1764616571363.png";
+import { MobileNav } from "@/components/MobileNav";
 
 type PublicTheme = {
   id: string;
@@ -34,22 +33,82 @@ export default function CommunityThemes() {
   const loadPublicThemes = async () => {
     setIsLoadingThemes(true);
     try {
+      // Featured community themes (hardcoded)
+      const featuredThemes: PublicTheme[] = [
+        {
+          id: 'futebol-maylon',
+          titulo: 'Futebol',
+          autor: 'Maylon',
+          palavrasCount: 20,
+          accessCode: 'FUTEBOL',
+          createdAt: new Date().toISOString(),
+          emoji: '⚽',
+          plays: 1250,
+          likes: 340,
+          isHot: true,
+        },
+        {
+          id: 'disney-luciana',
+          titulo: 'Disney',
+          autor: '@Luciana',
+          palavrasCount: 30,
+          accessCode: 'DISNEY',
+          createdAt: new Date().toISOString(),
+          emoji: '🏰',
+          plays: 980,
+          likes: 285,
+          isHot: true,
+        }
+      ];
+
       const res = await fetch("/api/themes/public");
       if (res.ok) {
         const themes = await res.json();
         // Enrich themes with mock data for better UX
         const enrichedThemes = themes.map((theme: PublicTheme, index: number) => ({
           ...theme,
-          emoji: ["🎮", "🎯", "🎲", "🎪", "🎨", "🎭", "🎬", "🎤", "🎸", "⚽"][index % 10],
+          emoji: ["🎮", "🎯", "🎲", "🎪", "🎨", "🎭", "🎬", "🎤", "🎸", "🌟"][index % 10],
           plays: Math.floor(Math.random() * 1000) + 50,
           likes: Math.floor(Math.random() * 200) + 10,
-          isHot: index < 2,
+          isHot: false,
         }));
-        setPublicThemes(enrichedThemes);
+        // Combine featured themes with API themes
+        setPublicThemes([...featuredThemes, ...enrichedThemes]);
+      } else {
+        // If API fails, show at least the featured themes
+        setPublicThemes(featuredThemes);
       }
     } catch (err) {
       console.error("Failed to load themes:", err);
-      toast({ title: "Erro", description: "Falha ao carregar temas", variant: "destructive" });
+      // Show featured themes even if API fails
+      const featuredThemes: PublicTheme[] = [
+        {
+          id: 'futebol-maylon',
+          titulo: 'Futebol',
+          autor: 'Maylon',
+          palavrasCount: 20,
+          accessCode: 'FUTEBOL',
+          createdAt: new Date().toISOString(),
+          emoji: '⚽',
+          plays: 1250,
+          likes: 340,
+          isHot: true,
+        },
+        {
+          id: 'disney-luciana',
+          titulo: 'Disney',
+          autor: '@Luciana',
+          palavrasCount: 30,
+          accessCode: 'DISNEY',
+          createdAt: new Date().toISOString(),
+          emoji: '🏰',
+          plays: 980,
+          likes: 285,
+          isHot: true,
+        }
+      ];
+      setPublicThemes(featuredThemes);
+      toast({ title: "Aviso", description: "Mostrando temas em destaque", variant: "default" });
     } finally {
       setIsLoadingThemes(false);
     }
@@ -63,10 +122,26 @@ export default function CommunityThemes() {
 
   const handlePlayTheme = async (theme: PublicTheme) => {
     try {
-      // Store theme data for immediate game start
-      sessionStorage.setItem("selectedThemeId", theme.id);
-      sessionStorage.setItem("selectedThemeCode", theme.accessCode);
-      sessionStorage.setItem("autoStartGame", "true");
+      // Check if it's a featured theme (Futebol or Disney)
+      if (theme.id === 'futebol-maylon') {
+        // Use Futebol submode
+        sessionStorage.setItem("selectedGameMode", "palavraSecreta");
+        sessionStorage.setItem("selectedSubmode", "futebol");
+        sessionStorage.setItem("selectedCategory", "futebol");
+        sessionStorage.setItem("autoStartGame", "true");
+      } else if (theme.id === 'disney-luciana') {
+        // Use Disney submode
+        sessionStorage.setItem("selectedGameMode", "palavraSecreta");
+        sessionStorage.setItem("selectedSubmode", "disney");
+        sessionStorage.setItem("selectedCategory", "disney");
+        sessionStorage.setItem("autoStartGame", "true");
+      } else {
+        // Regular community theme - use palavraComunidade mode
+        sessionStorage.setItem("selectedGameMode", "palavraComunidade");
+        sessionStorage.setItem("selectedThemeId", theme.id);
+        sessionStorage.setItem("selectedThemeCode", theme.accessCode);
+        sessionStorage.setItem("autoStartGame", "true");
+      }
       
       // Redirect to game
       setLocation("/");
@@ -89,26 +164,11 @@ export default function CommunityThemes() {
     <div
       className="min-h-screen w-full relative flex flex-col"
       style={{
-        backgroundImage: `url(${backgroundImg})`,
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        backgroundRepeat: "no-repeat",
-        backgroundAttachment: "fixed",
+        backgroundColor: '#1C202C'
       }}
     >
       {/* Navigation */}
-      <nav className="bg-[#0a1628]/90 backdrop-blur-sm border-b border-[#3d4a5c] sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center cursor-pointer">
-            <img src={logoTikjogos} alt="TikJogos" className="h-8" />
-          </Link>
-          <div className="flex items-center gap-4 flex-wrap">
-            <Link href="/" className="text-gray-300 hover:text-white transition-colors text-sm font-medium">
-              Voltar ao Jogo
-            </Link>
-          </div>
-        </div>
-      </nav>
+      <MobileNav />
 
       {/* Main Content */}
       <div className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

@@ -1,11 +1,18 @@
-import { useState, useEffect } from "react";
-import { useGameStore, type GameModeType, type PlayerVote, type PlayerAnswer } from "@/lib/gameStore";
-import { Link } from "wouter";
+import { useState, useEffect, useMemo } from "react";
+import { useGameStore, type GameModeType, type PlayerVote, type PlayerAnswer, type GameConfig } from "@/lib/gameStore";
+import { useDrawingGameStore } from "@/lib/drawingGameStore";
+import { Link, useLocation } from "wouter";
 import PalavraSuperSecretaSubmodeScreen from "@/pages/PalavraSuperSecretaSubmodeScreen";
 import { NotificationCenter } from "@/components/NotificationCenter";
-import { AdBlockTop, AdBlockBottom } from "@/components/AdBlocks";
+
 import { SpeakingOrderWithVotingStage } from "@/components/RoundStageContent";
 import { LobbyChat } from "@/components/LobbyChat";
+import { VoiceControlButton, VoiceChatJoinButton, SpeakingIndicator } from "@/components/InlineVoiceControls";
+import { useVoiceChatContext } from "@/hooks/VoiceChatContext";
+
+import { PremiumBanner } from "@/components/PremiumBanner";
+import { MobileNav } from "@/components/MobileNav";
+import { useLanguage } from "@/hooks/useLanguage";
 import { SiDiscord } from "react-icons/si";
 import { 
   User, 
@@ -43,7 +50,14 @@ import {
   TrendingUp,
   Clock,
   Star,
-  Sparkles
+  Sparkles,
+  Info,
+  AlertTriangle,
+  Settings,
+  Youtube,
+  Instagram,
+  MessageCircle,
+  Paintbrush
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,11 +74,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import backgroundImg from "@assets/background_natal_1765071997985.png";
-import logoTikjogos from "@assets/logo tikjogos_1764616571363.png";
-import logoImpostor from "@assets/logo_site_impostor_1765071990526.png";
-import tripulanteImg from "@assets/tripulante_natal_1765071995242.png";
-import impostorImg from "@assets/impostor_natal_1765071992843.png";
+import logoTikjogos from "@assets/logo_nova_tikjogos (1).png";
+import logoImpostor from "@assets/logo site impostor.png";
+import logoImpostorArt from "@assets/logo_impostor_art.png";
+import tripulanteImg from "@assets/tripulante_natal_1765071995242.webp";
+import impostorImg from "@assets/impostor_natal_1765071992843.webp";
+import tripulantePincelImg from "@assets/TripulantePincel.webp";
+import impostorPincelImg from "@assets/Impostor_pincel.webp";
+import bannerDesenhoImpostor from "@assets/Banner_jogo_desenho_impostor.webp";
+import bannerDesenhoImpostorMobile from "@assets/Banner_mobile.webp";
+import { SideAds } from "@/components/AdSense";
 
 const PIX_KEY = "48492456-23f1-4edc-b739-4e36547ef90e";
 
@@ -258,7 +277,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
           </h2>
           <button 
             onClick={handleClose}
-            className="text-gray-400 hover:text-white transition-colors"
+            className="text-gray-300 hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -272,7 +291,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
               "flex-1 py-3 text-sm font-semibold transition-colors",
               activeTab === 'galeria' 
                 ? "text-[#6b4ba3] border-b-2 border-[#6b4ba3]" 
-                : "text-gray-400 hover:text-white"
+                : "text-gray-300 hover:text-white"
             )}
             data-testid="tab-galeria"
           >
@@ -284,7 +303,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
               "flex-1 py-3 text-sm font-semibold transition-colors",
               activeTab === 'criar' 
                 ? "text-[#6b4ba3] border-b-2 border-[#6b4ba3]" 
-                : "text-gray-400 hover:text-white"
+                : "text-gray-300 hover:text-white"
             )}
             data-testid="tab-criar"
           >
@@ -318,7 +337,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                       "flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all",
                       filterTab === 'trending'
                         ? "bg-[#6b4ba3] text-white shadow-lg"
-                        : "text-gray-400 hover:text-white"
+                        : "text-gray-300 hover:text-white"
                     )}
                   >
                     <TrendingUp className="w-3.5 h-3.5" />
@@ -330,7 +349,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                       "flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all",
                       filterTab === 'new'
                         ? "bg-[#6b4ba3] text-white shadow-lg"
-                        : "text-gray-400 hover:text-white"
+                        : "text-gray-300 hover:text-white"
                     )}
                   >
                     <Clock className="w-3.5 h-3.5" />
@@ -342,7 +361,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                       "flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all",
                       filterTab === 'popular'
                         ? "bg-[#6b4ba3] text-white shadow-lg"
-                        : "text-gray-400 hover:text-white"
+                        : "text-gray-300 hover:text-white"
                     )}
                   >
                     <Star className="w-3.5 h-3.5" />
@@ -360,7 +379,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                 <div className="text-center py-12">
                   <div className="text-5xl mb-4">🎮</div>
                   <h3 className="text-lg font-bold text-white mb-2">Nenhum tema disponível ainda</h3>
-                  <p className="text-sm text-gray-400 mb-4">Seja o primeiro a criar um tema incrível!</p>
+                  <p className="text-sm text-gray-300 mb-4">Seja o primeiro a criar um tema incrível!</p>
                   <button
                     onClick={() => setActiveTab('criar')}
                     className="btn-orange px-6 py-2 text-sm inline-flex items-center gap-2"
@@ -382,7 +401,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                       </div>
                       <div>
                         <h3 className="font-bold text-white group-hover:text-[#6b4ba3] transition-colors">Criar Novo Tema</h3>
-                        <p className="text-xs text-gray-400">Sua ideia pode ser o próximo sucesso!</p>
+                        <p className="text-xs text-gray-300">Sua ideia pode ser o próximo sucesso!</p>
                       </div>
                     </div>
                   </button>
@@ -410,7 +429,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                             <h3 className="font-bold text-white group-hover:text-[#6b4ba3] transition-colors truncate">
                               {theme.titulo}
                             </h3>
-                            <p className="text-xs text-gray-400 mb-2">
+                            <p className="text-xs text-gray-300 mb-2">
                               por <span className="text-gray-300">@{theme.autor}</span>
                             </p>
                             
@@ -512,7 +531,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                           </span>
                         )}
                       </p>
-                      <p className="text-xs text-gray-400">
+                      <p className="text-xs text-gray-300">
                         Digite entre {MIN_PALAVRAS} e {MAX_PALAVRAS} palavras
                       </p>
                       <div className="grid grid-cols-2 gap-2 max-h-[200px] overflow-y-auto pr-2">
@@ -588,7 +607,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                   
                   <button
                     onClick={resetForm}
-                    className="text-sm text-gray-400 hover:text-white transition-colors underline"
+                    className="text-sm text-gray-300 hover:text-white transition-colors underline"
                     data-testid="button-cancel-payment"
                   >
                     Cancelar e voltar
@@ -627,7 +646,7 @@ const ThemeWorkshopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () 
                     </button>
                   </div>
                   
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-gray-300">
                     Use este codigo ao iniciar uma partida no modo Palavra Secreta para jogar com seu tema personalizado.
                   </p>
                   
@@ -675,13 +694,13 @@ const DonationModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
             <h2 className="text-xl font-bold">Apoie o Projeto</h2>
           </div>
           
-          <p className="text-gray-400 text-sm">
+          <p className="text-gray-300 text-sm">
             Se você está se divertindo, considere fazer uma doação! Isso ajuda a manter o projeto no ar.
           </p>
 
           <div className="space-y-3">
             <p className="text-gray-300 text-sm font-medium flex items-center justify-center gap-2">
-              <span className="text-xs text-gray-500">BR</span>
+              <span className="text-xs text-gray-400">BR</span>
               <span className="font-bold">PIX</span>
             </p>
 
@@ -689,12 +708,14 @@ const DonationModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               <img 
                 src="/pix-qrcode.png" 
                 alt="QR Code PIX" 
+                width={160} height={160}
+                loading="lazy"
                 className="w-40 h-40 object-contain"
               />
             </div>
 
             <div className="bg-[#16213e] rounded-xl p-4 border border-[#3d4a5c]">
-              <p className="text-gray-500 text-xs mb-2">Chave PIX:</p>
+              <p className="text-gray-400 text-xs mb-2">Chave PIX:</p>
               <div className="flex items-center gap-2">
                 <p className="text-[#4a90a4] text-xs font-mono flex-1 break-all">{PIX_KEY}</p>
                 <Button
@@ -812,79 +833,14 @@ const GameNavButtons = ({
 
 const TopRightButtons = ({ onDonateClick }: { onDonateClick: () => void }) => (
   <>
-    {/* Desktop: All buttons on right - fixed position */}
-    <div className="hidden sm:flex fixed top-4 right-4 z-[60] items-center gap-2">
-      <Link 
-        href="/outros-jogos"
-        className="flex items-center gap-2 px-4 py-2 bg-[#e8a045] border-2 border-[#c88025] rounded-xl text-white hover:bg-[#f8b055] transition-all font-semibold shadow-lg"
-        data-testid="button-other-games"
-      >
-        <Gamepad2 className="w-4 h-4" />
-        <span className="text-sm font-medium">Outros Jogos</span>
-      </Link>
-      <Link 
-        href="/comojogar"
-        className="flex items-center gap-2 px-4 py-2 bg-[#4a90a4] border-2 border-[#3a7084] rounded-xl text-white hover:bg-[#5aa0b4] transition-all font-semibold shadow-lg"
-        data-testid="button-how-to-play"
-      >
-        <HelpCircle className="w-4 h-4" />
-        <span className="text-sm font-medium">Como Jogar</span>
-      </Link>
-      <a
-        href="https://discord.gg/rhZxA2ha"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center gap-2 px-4 py-2 bg-[#5865F2] border-2 border-[#4752C4] rounded-xl text-white hover:bg-[#6875F3] transition-all font-semibold shadow-lg"
-        data-testid="button-discord"
-      >
-        <SiDiscord className="w-4 h-4" />
-        <span className="text-sm font-medium">Encontrar Nave</span>
-      </a>
-      <button
-        onClick={onDonateClick}
-        className="flex items-center gap-2 px-4 py-2 bg-[#c44536] border-2 border-[#a33526] rounded-xl text-white hover:bg-[#d45546] transition-all font-semibold shadow-lg"
-        data-testid="button-donate"
-      >
-        <Heart className="w-4 h-4 fill-current" />
-        <span className="text-sm font-medium">Doar</span>
-      </button>
-    </div>
+    {/* Desktop: All buttons on right - removed fixed buttons as requested */}
   </>
 );
 
 const MobileActionButtons = ({ onDonateClick }: { onDonateClick: () => void }) => (
-  <div className="sm:hidden flex items-center justify-center gap-2 w-full mb-3">
-    <Link 
-      href="/outros-jogos"
-      className="flex items-center gap-2 px-3 py-2 bg-[#e8a045] border-2 border-[#c88025] rounded-xl text-white hover:bg-[#f8b055] transition-all font-semibold shadow-lg"
-      data-testid="button-other-games-mobile"
-    >
-      <Gamepad2 className="w-4 h-4" />
-    </Link>
-    <Link 
-      href="/comojogar"
-      className="flex items-center gap-2 px-3 py-2 bg-[#4a90a4] border-2 border-[#3a7084] rounded-xl text-white hover:bg-[#5aa0b4] transition-all font-semibold shadow-lg"
-      data-testid="button-how-to-play-mobile"
-    >
-      <HelpCircle className="w-4 h-4" />
-    </Link>
-    <a
-      href="https://discord.gg/rhZxA2ha"
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex items-center gap-2 px-3 py-2 bg-[#5865F2] border-2 border-[#4752C4] rounded-xl text-white hover:bg-[#6875F3] transition-all font-semibold shadow-lg"
-      data-testid="button-discord-mobile"
-    >
-      <SiDiscord className="w-4 h-4" />
-    </a>
-    <button
-      onClick={onDonateClick}
-      className="flex items-center gap-2 px-3 py-2 bg-[#c44536] border-2 border-[#a33526] rounded-xl text-white hover:bg-[#d45546] transition-all font-semibold shadow-lg"
-      data-testid="button-donate-mobile"
-    >
-      <Heart className="w-4 h-4 fill-current" />
-    </button>
-  </div>
+  <>
+    {/* Mobile action buttons removed as requested */}
+  </>
 );
 
 
@@ -900,13 +856,239 @@ const getModeEmoji = (modeId: string) => {
   }
 };
 
+const getModeIcon = (modeId: string) => {
+  switch (modeId) {
+    case 'palavraSecreta': return MessageSquare;
+    case 'palavras': return MapPin;
+    case 'duasFaccoes': return Swords;
+    case 'categoriaItem': return Target;
+    case 'perguntasDiferentes': return HelpCircle;
+    case 'palavraComunidade': return Users;
+    default: return Gamepad2;
+  }
+};
+
+const getModeTheme = (modeId: string) => {
+  switch (modeId) {
+    case 'palavraSecreta': return 'blue';
+    case 'palavras': return 'green';
+    case 'duasFaccoes': return 'red';
+    case 'categoriaItem': return 'yellow';
+    case 'perguntasDiferentes': return 'purple';
+    case 'palavraComunidade': return 'pink';
+    default: return 'blue';
+  }
+};
+
+const getModeDifficulty = (modeId: string) => {
+  switch (modeId) {
+    case 'palavraSecreta': return 'Fácil';
+    case 'palavras': return 'Médio';
+    case 'duasFaccoes': return 'Difícil';
+    case 'categoriaItem': return 'Médio';
+    case 'perguntasDiferentes': return 'Difícil';
+    case 'palavraComunidade': return 'Custom';
+    default: return 'Médio';
+  }
+};
+
+const HOME_META: Record<string, { title: string; description: string }> = {
+  pt: {
+    title: 'TikJogos - Jogo do Impostor Online Grátis Com Amigos | Impostor Game',
+    description: 'Jogue Impostor online grátis! Encontre amigos, estratégias e desafie outros jogadores no TikJogos. Sem downloads.',
+  },
+  en: {
+    title: 'TikJogos - Free Online Impostor Game With Friends | Play Now',
+    description: 'Play Impostor online for free! Find friends, strategies and challenge other players on TikJogos. No downloads.',
+  },
+  es: {
+    title: 'TikJogos - Juego del Impostor Online Gratis Con Amigos | Juega Ahora',
+    description: '¡Juega Impostor online gratis! Encuentra amigos, estrategias y desafía a otros jugadores en TikJogos. Sin descargas.',
+  },
+};
+
+const DrawingGameCard = () => {
+  const drawingStore = useDrawingGameStore();
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const { t, langPath } = useLanguage();
+  const [drawName, setDrawName] = useState(() => localStorage.getItem('tikjogos_saved_nickname') || '');
+  const [drawCode, setDrawCode] = useState('');
+  const [drawLoading, setDrawLoading] = useState(false);
+
+  const handleDrawCreate = async () => {
+    if (!drawName.trim()) {
+      toast({ title: "Nome necessário", description: "Por favor, digite seu nome.", variant: "destructive" });
+      return;
+    }
+    setDrawLoading(true);
+    drawingStore.setUser(drawName);
+    await drawingStore.createRoom();
+    setDrawLoading(false);
+    navigate('/desenho-impostor');
+  };
+
+  const handleDrawJoin = async () => {
+    if (!drawName.trim()) {
+      toast({ title: "Nome necessário", description: "Por favor, digite seu nome.", variant: "destructive" });
+      return;
+    }
+    if (!drawCode.trim()) {
+      toast({ title: "Código inválido", description: "Digite o código da sala.", variant: "destructive" });
+      return;
+    }
+    setDrawLoading(true);
+    drawingStore.setUser(drawName);
+    const success = await drawingStore.joinRoom(drawCode.toUpperCase());
+    setDrawLoading(false);
+    if (success) {
+      navigate('/desenho-impostor');
+    } else {
+      toast({ title: "Erro ao entrar", description: "Sala não encontrada ou código inválido.", variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="bg-[#242642] rounded-[3rem] p-6 md:p-10 shadow-2xl border-4 border-[#2f3252] w-[90%] max-w-md animate-fade-in mb-6 md:mb-24">
+      {/* Logo */}
+      <div className="flex justify-center mb-3">
+        <img
+          src={logoImpostorArt}
+          alt="Logo Desenho do Impostor - TikJogos"
+          width={550} height={192}
+          loading="lazy"
+          className="h-28 md:h-36 object-contain"
+        />
+      </div>
+
+      {/* Form */}
+      <div className="space-y-3">
+        {/* Nickname input */}
+        <input
+          type="text"
+          placeholder={t('home.nickname', 'Seu nickname')}
+          value={drawName}
+          onChange={(e) => setDrawName(e.target.value)}
+          className="input-dark"
+          data-testid="input-name-drawing"
+        />
+
+        {/* Create room button */}
+        <button
+          onClick={handleDrawCreate}
+          disabled={drawLoading}
+          className={cn(
+            "w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl",
+            !drawLoading
+              ? 'bg-gradient-to-r from-orange-500 to-amber-500 border-orange-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2'
+              : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+          )}
+          data-testid="button-create-room-drawing"
+        >
+          {drawLoading ? <Loader2 size={28} className="animate-spin" /> : <Zap size={28} className="animate-bounce" />}
+          {t('home.createRoom', 'CRIAR SALA').toUpperCase()}
+        </button>
+
+        {/* Save nickname checkbox */}
+        <div className="flex items-center justify-between px-1">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!!localStorage.getItem('tikjogos_saved_nickname')}
+              onChange={(e) => {
+                if (e.target.checked && drawName.trim()) {
+                  localStorage.setItem('tikjogos_saved_nickname', drawName.trim());
+                } else {
+                  localStorage.removeItem('tikjogos_saved_nickname');
+                }
+              }}
+              className="w-4 h-4 rounded bg-[#1a2a3a] border-2 border-[#4a6a8a] cursor-pointer accent-[#e8a045]"
+              data-testid="checkbox-save-nickname-drawing"
+            />
+            <span className="text-sm text-[#8aa0b0]">{t('home.saveNickname', 'Guardar nickname')}</span>
+          </label>
+        </div>
+
+        {/* OR divider */}
+        <div className="flex items-center gap-4 py-2">
+          <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+          <span className="text-[#8aa0b0] text-sm font-bold">OU</span>
+          <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+        </div>
+
+        {/* Code input and Enter button */}
+        <div className="flex gap-3">
+          <input
+            type="text"
+            placeholder={t('home.roomCode', 'CÓDIGO').toUpperCase()}
+            value={drawCode}
+            onChange={(e) => setDrawCode(e.target.value.toUpperCase())}
+            maxLength={4}
+            className="input-code flex-1"
+            data-testid="input-room-code-drawing"
+          />
+          <button
+            onClick={handleDrawJoin}
+            disabled={drawLoading}
+            className={cn(
+              "px-6 py-4 rounded-2xl font-black text-lg tracking-wide flex items-center justify-center gap-2 transition-all duration-300 border-b-[6px] shadow-2xl whitespace-nowrap",
+              !drawLoading
+                ? 'bg-gradient-to-r from-green-500 to-emerald-500 border-green-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2'
+                : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+            )}
+            data-testid="button-join-room-drawing"
+          >
+            {t('home.enterCode', 'ENTRAR').toUpperCase()}
+          </button>
+        </div>
+
+        {/* OR divider */}
+        <div className="flex items-center gap-4 py-2">
+          <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+          <span className="text-[#8aa0b0] text-sm font-bold">OU</span>
+          <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+        </div>
+
+        {/* How to play button */}
+        <Link href={langPath("/comojogar")}>
+          <button
+            className="w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl bg-gradient-to-r from-purple-500 to-pink-500 border-purple-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2"
+            data-testid="button-how-to-play-drawing"
+          >
+            <Paintbrush size={28} />
+            {t('home.howToPlay', 'COMO JOGAR').toUpperCase()}
+          </button>
+        </Link>
+      </div>
+    </div>
+  );
+};
+
 const HomeScreen = () => {
   const { setUser, createRoom, joinRoom, isLoading, loadSavedNickname, saveNickname, clearSavedNickname, savedNickname } = useGameStore();
   const [name, setNameInput] = useState("");
   const [code, setCodeInput] = useState("");
   const [saveNicknameChecked, setSaveNicknameChecked] = useState(false);
   const [isDonationOpen, setIsDonationOpen] = useState(false);
+  const [isThemeWorkshopOpen, setIsThemeWorkshopOpen] = useState(false);
   const { toast } = useToast();
+  const { t, langPath, lang } = useLanguage();
+
+  // Set page title and meta description per language
+  useEffect(() => {
+    const meta = HOME_META[lang] || HOME_META.pt;
+    document.title = meta.title;
+    const descTag = document.querySelector('meta[name="description"]');
+    if (descTag) descTag.setAttribute('content', meta.description);
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) ogTitle.setAttribute('content', meta.title);
+    const ogDesc = document.querySelector('meta[property="og:description"]');
+    if (ogDesc) ogDesc.setAttribute('content', meta.description);
+    const twTitle = document.querySelector('meta[name="twitter:title"]');
+    if (twTitle) twTitle.setAttribute('content', meta.title);
+    const twDesc = document.querySelector('meta[name="twitter:description"]');
+    if (twDesc) twDesc.setAttribute('content', meta.description);
+  }, [lang]);
 
   useEffect(() => {
     const saved = loadSavedNickname();
@@ -914,7 +1096,38 @@ const HomeScreen = () => {
       setNameInput(saved);
       setSaveNicknameChecked(true);
     }
-  }, [loadSavedNickname]);
+
+    // Check if there's a room code from URL redirect
+    const autoJoinCode = sessionStorage.getItem('autoJoinRoomCode');
+    if (autoJoinCode) {
+      setCodeInput(autoJoinCode);
+      sessionStorage.removeItem('autoJoinRoomCode');
+      toast({ 
+        title: "Código da sala preenchido!", 
+        description: `Digite seu nome e clique em "Entrar na Sala" para começar.` 
+      });
+    }
+
+    // Check for SEO theme redirect (from theme pages)
+    const urlParams = new URLSearchParams(window.location.search);
+    const themeParam = urlParams.get('tema');
+    const origemParam = urlParams.get('origem');
+    
+    if (themeParam && origemParam === 'seo') {
+      // Store theme selection for when user creates room
+      sessionStorage.setItem('selectedCategory', themeParam);
+      sessionStorage.setItem('selectedGameMode', 'palavraSecreta');
+      
+      toast({
+        title: `Tema ${themeParam} selecionado!`,
+        description: 'Digite seu nome e crie uma sala para jogar.'
+      });
+      
+      // Clean URL
+      window.history.replaceState({}, '', '/');
+    }
+
+  }, [loadSavedNickname, toast]);
 
   // Auto-create room when coming from gallery
   useEffect(() => {
@@ -951,10 +1164,16 @@ const HomeScreen = () => {
   }, [loadSavedNickname, setUser, createRoom, toast]);
 
   const handleCreate = () => {
+    console.log('[HandleCreate] Button clicked, name:', name);
+    
     if (!name.trim()) {
+      console.log('[HandleCreate] Name is empty, showing toast');
       toast({ title: "Nome necessário", description: "Por favor, digite seu nome.", variant: "destructive" });
       return;
     }
+    
+    console.log('[HandleCreate] Setting user and creating room');
+    
     if (saveNicknameChecked) {
       saveNickname(name);
     }
@@ -990,55 +1209,101 @@ const HomeScreen = () => {
   };
 
   return (
-    <div 
-      className="min-h-screen w-full flex flex-col relative"
-      style={{
-        backgroundImage: `url(${backgroundImg})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat'
-      }}
-    >
-      {/* Top Ad Block */}
-      <AdBlockTop />
+    <div className="min-h-screen w-full flex flex-col bg-[#1a1b2e] selection:bg-purple-500/30">
+      {/* Navigation */}
+      <MobileNav />
 
-      {/* Hero Banner - Oficina de Temas */}
-      <Link 
+      {/* Side Ads - Desktop only */}
+      <SideAds />
+
+      {/* Bottom Ad removed from home page */}
+
+      {/* Social and Action Buttons - Floating Desktop */}
+      {/* Removido conforme solicitado */}
+
+      {/* Elementos decorativos de fundo */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-purple-600/20 rounded-full blur-[100px] animate-pulse"></div>
+        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '1000ms' }}></div>
+      </div>
+
+      {/* Hero Banner - Oficina de Temas - TEMPORARIAMENTE DESABILITADO */}
+      {/* <Link 
         href="/criar-tema"
         className="hero-banner"
         data-testid="hero-banner-theme-workshop"
       >
         <div className="hero-banner-overlay">
           <p className="hero-banner-text-small">Divirta-se com os amigos</p>
-          <p className="hero-banner-text-main">Crie seu próprio tema</p>
-          <p className="hero-banner-text-price">Por apenas R$ 1,50</p>
+          <p className="hero-banner-text-main">Crie seu próprio tema por apenas R$ 1,50</p>
         </div>
-      </Link>
+      </Link> */}
 
       {/* Tripulante character - left side (desktop only) */}
       <img 
         src={tripulanteImg} 
-        alt="Tripulante" 
-        className="hidden md:block absolute bottom-32 left-[18%] lg:left-[22%] xl:left-[26%] h-[42vh] max-h-[420px] object-contain z-10"
+        alt="Personagem Tripulante do Jogo do Impostor - TikJogos" 
+        width="300"
+        height="420"
+        loading="lazy"
+        decoding="async"
+        className="hidden md:block absolute bottom-[220px] left-[18%] lg:left-[22%] xl:left-[26%] h-[42vh] max-h-[420px] object-contain z-10"
       />
 
       {/* Impostor character - right side (desktop only) */}
       <img 
         src={impostorImg} 
-        alt="Impostor" 
-        className="hidden md:block absolute bottom-32 right-[18%] lg:right-[22%] xl:right-[26%] h-[42vh] max-h-[420px] object-contain z-10"
+        alt="Personagem Impostor do Jogo - TikJogos" 
+        width="300"
+        height="420"
+        loading="lazy"
+        decoding="async"
+        className="hidden md:block absolute bottom-[220px] right-[18%] lg:right-[22%] xl:right-[26%] h-[42vh] max-h-[420px] object-contain z-10"
       />
 
       {/* Main content area - flex-grow to push footer down */}
-      <div className="flex-1 flex flex-col items-center justify-center pt-20 md:pt-24 px-4 relative z-20">
+      <div className="flex-1 flex flex-col items-center pt-6 md:pt-0 px-4 relative z-20">
         {/* Mobile action buttons - above the card */}
         <MobileActionButtons onDonateClick={() => setIsDonationOpen(true)} />
 
+        {/* Banner Desenho do Impostor - Mobile only */}
+        <div className="md:hidden w-[90%] max-w-md mb-4">
+          <a href="#desenho-impostor">
+            <img
+              src={bannerDesenhoImpostorMobile}
+              alt="Banner Jogo Desenho do Impostor - TikJogos"
+              width={684} height={148}
+              fetchPriority="high"
+              className="w-full h-auto rounded-2xl shadow-lg"
+            />
+          </a>
+        </div>
+
+        {/* Banner Desenho do Impostor - Desktop only */}
+        <div className="hidden md:block w-[95%] max-w-4xl mt-8 mb-4">
+          <a href="#desenho-impostor">
+            <img
+              src={bannerDesenhoImpostor}
+              alt="Banner Jogo Desenho do Impostor - TikJogos"
+              width={919} height={148}
+              loading="lazy"
+              className="w-full h-auto rounded-2xl shadow-lg hover:brightness-110 transition-all cursor-pointer"
+            />
+          </a>
+        </div>
+
         {/* Main card */}
-        <div className="main-card w-[90%] max-w-md p-5 md:p-6 animate-fade-in">
+        <div className="bg-[#242642] rounded-[3rem] p-6 md:p-10 shadow-2xl border-4 border-[#2f3252] w-[90%] max-w-md animate-fade-in mb-6 md:mb-24">
           {/* Impostor logo with characters */}
           <div className="flex justify-center mb-3">
-            <img src={logoImpostor} alt="Impostor" className="h-28 md:h-36 object-contain" />
+            <h1 className="sr-only">Jogo do Impostor Online Grátis - TikJogos</h1>
+            <img 
+              src={logoImpostor} 
+              alt="Logo Jogo do Impostor Online - TikJogos" 
+              width={575} height={133}
+              fetchPriority="high"
+              className="h-28 md:h-36 object-contain" 
+            />
           </div>
 
           {/* Form */}
@@ -1046,7 +1311,7 @@ const HomeScreen = () => {
             {/* Nickname input */}
             <input
               type="text"
-              placeholder="Seu nickname"
+              placeholder={t('home.nickname', 'Seu nickname')}
               value={name}
               onChange={(e) => setNameInput(e.target.value)}
               className="input-dark"
@@ -1057,11 +1322,16 @@ const HomeScreen = () => {
             <button 
               onClick={handleCreate} 
               disabled={isLoading}
-              className="btn-orange w-full"
+              className={cn(
+                "w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl",
+                !isLoading
+                  ? 'bg-gradient-to-r from-orange-500 to-amber-500 border-orange-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2' 
+                  : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+              )}
               data-testid="button-create-room"
             >
-              {isLoading ? <Loader2 className="animate-spin" /> : <Zap size={20} />}
-              CRIAR SALA
+              {isLoading ? <Loader2 size={28} className="animate-spin" /> : <Zap size={28} className="animate-bounce" />}
+              {t('home.createRoom', 'CRIAR SALA').toUpperCase()}
             </button>
 
             {/* Save nickname checkbox */}
@@ -1074,7 +1344,7 @@ const HomeScreen = () => {
                   className="w-4 h-4 rounded bg-[#1a2a3a] border-2 border-[#4a6a8a] cursor-pointer accent-[#e8a045]"
                   data-testid="checkbox-save-nickname"
                 />
-                <span className="text-sm text-[#8aa0b0]">Guardar nickname</span>
+                <span className="text-sm text-[#8aa0b0]">{t('home.saveNickname', 'Guardar nickname')}</span>
               </label>
               {savedNickname && (
                 <button
@@ -1082,7 +1352,7 @@ const HomeScreen = () => {
                   className="text-xs text-[#6a8aaa] hover:text-white transition-colors underline"
                   data-testid="button-clear-nickname"
                 >
-                  Limpar
+                  {t('buttons.delete', 'Limpar')}
                 </button>
               )}
             </div>
@@ -1098,7 +1368,7 @@ const HomeScreen = () => {
             <div className="flex gap-3">
               <input
                 type="text"
-                placeholder="CÓDIGO"
+                placeholder={t('home.roomCode', 'CÓDIGO').toUpperCase()}
                 value={code}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
                 maxLength={4}
@@ -1108,47 +1378,147 @@ const HomeScreen = () => {
               <button 
                 onClick={handleJoin}
                 disabled={isLoading}
-                className="btn-green"
+                className={cn(
+                  "px-6 py-4 rounded-2xl font-black text-lg tracking-wide flex items-center justify-center gap-2 transition-all duration-300 border-b-[6px] shadow-2xl whitespace-nowrap",
+                  !isLoading
+                    ? 'bg-gradient-to-r from-green-500 to-emerald-500 border-green-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2' 
+                    : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+                )}
                 data-testid="button-join-room"
               >
-                ENTRAR
+                {t('home.enterCode', 'ENTRAR').toUpperCase()}
               </button>
             </div>
 
+            {/* OR divider */}
+            <div className="flex items-center gap-4 py-2">
+              <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+              <span className="text-[#8aa0b0] text-sm font-bold">OU</span>
+              <div className="flex-1 h-px bg-[#4a6a8a]"></div>
+            </div>
+
+            {/* Local mode button */}
+            <Link href={langPath("/modo-local")}>
+              <button 
+                className="w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl bg-gradient-to-r from-purple-500 to-pink-500 border-purple-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2"
+                data-testid="button-local-mode"
+              >
+                <Smartphone size={28} />
+                {t('home.playLocal', 'MODO LOCAL').toUpperCase()}
+              </button>
+            </Link>
+
           </div>
         </div>
-      </div>
 
-      {/* Bottom Ad Block */}
-      <AdBlockBottom />
+        {/* Desenho do Impostor - Drawing game card */}
+        <div id="desenho-impostor" className="relative w-full flex flex-col items-center">
+          {/* Tripulante Pincel - left side (desktop only) */}
+          <img 
+            src={tripulantePincelImg} 
+            alt="Personagem Tripulante com Pincel - TikJogos" 
+            width="300"
+            height="420"
+            loading="lazy"
+            decoding="async"
+            className="hidden md:block absolute bottom-0 left-[18%] lg:left-[22%] xl:left-[26%] h-[42vh] max-h-[420px] object-contain z-0 pointer-events-none"
+          />
 
-      {/* Footer - now below the content, takes full width */}
-      <div className="w-full text-center py-6 px-4 bg-gradient-to-t from-black/40 to-transparent z-20 relative border-t border-[#3d4a5c]/30">
-        <img src={logoTikjogos} alt="TikJogos" className="h-4 md:h-5 mx-auto mb-2" />
-        <p className="text-[#6a8aaa] text-xs">
-          Desenvolvido com <Heart className="inline w-3 h-3 text-gray-500 fill-current" /> por <span className="text-[#8aa0b0]">Rodrigo Freitas</span>
-        </p>
-        <div className="flex items-center justify-center gap-2 text-xs mt-1 flex-wrap">
-          <Link href="/blog" className="text-[#6a8aaa] hover:text-white transition-colors" data-testid="link-blog">
-            Blog
-          </Link>
-          <span className="text-[#4a6a8a]">|</span>
-          <Link href="/privacidade" className="text-[#6a8aaa] hover:text-white transition-colors">
-            Privacidade
-          </Link>
-          <span className="text-[#4a6a8a]">|</span>
-          <Link href="/termos" className="text-[#6a8aaa] hover:text-white transition-colors">
-            Termos
-          </Link>
+          {/* Impostor Pincel - right side (desktop only) */}
+          <img 
+            src={impostorPincelImg} 
+            alt="Personagem Impostor com Pincel - TikJogos" 
+            width="300"
+            height="420"
+            loading="lazy"
+            decoding="async"
+            className="hidden md:block absolute bottom-0 right-[18%] lg:right-[22%] xl:right-[26%] h-[42vh] max-h-[420px] object-contain z-0 pointer-events-none"
+          />
+
+          <div className="relative z-10 w-full flex justify-center">
+            <DrawingGameCard />
+          </div>
         </div>
-        <p className="text-[#4a6a8a] text-[10px] mt-2 leading-relaxed max-w-md mx-auto">
-          O TikJogos é um projeto independente de fãs. Todas as marcas registradas (como nomes de personagens e franquias) pertencem aos seus respectivos proprietários e são usadas aqui apenas para fins de referência em contexto de jogo de palavras/trivia.
-        </p>
+
       </div>
+
+      {/* Footer */}
+      <footer className="w-full bg-[#0f172a] border-t-8 border-[#242642] pt-16 pb-8 z-20 relative">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
+            <div className="col-span-1 md:col-span-2 space-y-6">
+              <Link href="/" className="flex items-center cursor-pointer">
+                <img 
+                  src={logoTikjogos} 
+                  alt="TikJogos Impostor" 
+                  width={245} height={70}
+                  loading="lazy"
+                  className="h-16 w-auto object-contain"
+                />
+              </Link>
+              <p className="text-slate-300 max-w-md text-lg font-medium">
+                {t('home.description', 'A experiência definitiva de dedução social no espaço. Junte-se a milhares de tripulantes e descubra quem é o traidor.')}
+              </p>
+              <div className="flex gap-4">
+                <a href="https://www.youtube.com/@RAPMUGEN?sub_confirmation=1" target="_blank" rel="noopener noreferrer" title="YouTube" className="w-12 h-12 bg-slate-800 hover:bg-purple-600 rounded-2xl flex items-center justify-center transition-all hover:-translate-y-1">
+                  <Youtube className="w-6 h-6 text-white" />
+                </a>
+                <a href="https://www.instagram.com/jogodoimpostor/" target="_blank" rel="noopener noreferrer" title="Instagram" className="w-12 h-12 bg-slate-800 hover:bg-purple-600 rounded-2xl flex items-center justify-center transition-all hover:-translate-y-1">
+                  <Instagram className="w-6 h-6 text-white" />
+                </a>
+                <a href="https://discord.gg/H3cjkcd7Pz" target="_blank" rel="noopener noreferrer" title="Discord" className="w-12 h-12 bg-slate-800 hover:bg-purple-600 rounded-2xl flex items-center justify-center transition-all hover:-translate-y-1">
+                  <MessageCircle className="w-6 h-6 text-white" />
+                </a>
+              </div>
+            </div>
+            
+            <div>
+              <h3 className="text-white font-black mb-6 text-xl uppercase tracking-tighter">{t('nav.home', 'NAVEGAÇÃO')}</h3>
+              <ul className="flex flex-col gap-3 text-slate-300 font-bold text-left">
+                <li><Link href={langPath("/")} className="hover:text-purple-400 transition-colors">{t('nav.home', 'Início')}</Link></li>
+                <li><Link href={langPath("/blog")} className="hover:text-purple-400 transition-colors">{t('nav.blog', 'Blog')}</Link></li>
+                <li><Link href={langPath("/comojogar")} className="hover:text-purple-400 transition-colors">{t('nav.howToPlay', 'Como Jogar')}</Link></li>
+                <li><Link href="/jogo-do-impostor/temas" className="hover:text-purple-400 transition-colors">{t('nav.themes', 'Temas')}</Link></li>
+                <li><Link href={langPath("/desenho-impostor")} className="hover:text-purple-400 transition-colors">Desenho do Impostor</Link></li>
+                <li><Link href={langPath("/modos")} className="hover:text-purple-400 transition-colors">{t('gameModes.title', 'Modos de Jogo')}</Link></li>
+                <li><Link href={langPath("/termos")} className="hover:text-purple-400 transition-colors">{t('nav.terms', 'Termos de Uso')}</Link></li>
+                <li><Link href={langPath("/privacidade")} className="hover:text-purple-400 transition-colors">{t('nav.privacy', 'Privacidade')}</Link></li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="text-white font-black mb-6 text-xl uppercase tracking-tighter">SUPORTE</h3>
+              <ul className="flex flex-col gap-3 text-slate-300 font-bold text-left">
+                <li><Link href="/" className="hover:text-purple-400 transition-colors">FAQ</Link></li>
+                <li><Link href="/" className="hover:text-purple-400 transition-colors">Reportar Bug</Link></li>
+                <li><Link href="/" className="hover:text-purple-400 transition-colors">Contato</Link></li>
+                <li>
+                  <a href="https://discord.gg/H3cjkcd7Pz" target="_blank" rel="noopener noreferrer" className="hover:text-purple-400 transition-colors">
+                    Discord Oficial
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+          
+          <div className="pt-8 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-4 text-center md:text-left">
+            <div className="space-y-2">
+              <p className="text-slate-500 font-bold">{t('legal.copyright', '© 2026 TikJogos Entertainment. Todos os direitos reservados.')}</p>
+              <p className="text-slate-600 text-[10px] md:text-xs italic max-w-3xl leading-relaxed">
+                O TikJogos é um projeto independente de fãs. Todas as marcas registradas (como nomes de personagens e franquias) pertencem aos seus respectivos proprietários e são usadas aqui apenas para fins de referência em contexto de jogo de palavras/trivia.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-slate-500 font-bold whitespace-nowrap">
+              <span>Feito com 💜 na Galáxia TikJogos</span>
+            </div>
+          </div>
+        </div>
+      </footer>
 
       {/* Donation Button and Modal */}
       <TopRightButtons onDonateClick={() => setIsDonationOpen(true)} />
       <DonationModal isOpen={isDonationOpen} onClose={() => setIsDonationOpen(false)} />
+      <ThemeWorkshopModal isOpen={isThemeWorkshopOpen} onClose={() => setIsThemeWorkshopOpen(false)} />
     </div>
   );
 };
@@ -1214,7 +1584,7 @@ const CommunityThemesModal = ({ isOpen, onClose, onSelectTheme }: { isOpen: bool
           </h2>
           <button 
             onClick={onClose}
-            className="text-gray-400 hover:text-white transition-colors"
+            className="text-gray-300 hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -1255,7 +1625,7 @@ const CommunityThemesModal = ({ isOpen, onClose, onSelectTheme }: { isOpen: bool
                       <h3 className="font-bold text-white group-hover:text-[#6b4ba3] transition-colors truncate">
                         {theme.titulo}
                       </h3>
-                      <p className="text-xs text-gray-400 mb-2">
+                      <p className="text-xs text-gray-300 mb-2">
                         por <span className="text-gray-300">@{theme.autor}</span>
                       </p>
                       
@@ -1414,73 +1784,77 @@ const PalavraSecretaCategoryModal = ({ isOpen, onClose, onSelectCategory }: { is
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose}></div>
-      <div className="relative card-retro w-full max-w-2xl max-h-[80vh] overflow-hidden animate-fade-in flex flex-col">
-        <div className="p-4 border-b border-[#3d4a5c] flex items-center justify-between">
-          <h2 className="text-xl font-bold text-[#6b4ba3] flex items-center gap-2">
-            <Sparkles className="w-5 h-5" />
-            Categorias - Palavra Secreta
-          </h2>
+      <div className="absolute inset-0 bg-black/90 backdrop-blur-sm" onClick={onClose}></div>
+      <div className="relative bg-[#242642] rounded-[3rem] p-6 md:p-8 shadow-2xl border-4 border-[#2f3252] w-full max-w-3xl max-h-[85vh] overflow-hidden animate-fade-in flex flex-col">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-purple-500/10 rounded-xl border-2 border-purple-500/20">
+              <Sparkles className="w-6 h-6 text-purple-400" />
+            </div>
+            <h2 className="text-2xl md:text-3xl font-black text-white">
+              Categorias - Palavra Secreta
+            </h2>
+          </div>
           <button 
             onClick={onClose}
-            className="text-gray-400 hover:text-white transition-colors"
+            className="p-2 bg-slate-800 rounded-xl hover:bg-rose-500 transition-all border-b-3 border-slate-950 hover:border-rose-700 active:border-b-0 active:translate-y-1 text-slate-400 hover:text-white"
           >
-            <X className="w-5 h-5" />
+            <X className="w-6 h-6" strokeWidth={3} />
           </button>
         </div>
 
         {/* Difficulty Filter */}
-        <div className="p-4 border-b border-[#3d4a5c]">
-          <div className="flex gap-2">
+        <div className="mb-6">
+          <div className="flex gap-3">
             <button
               onClick={() => setFilterDifficulty("todos")}
               className={cn(
-                "flex-1 px-3 py-2 rounded-lg text-sm font-bold transition-all",
+                "flex-1 px-4 py-3 rounded-2xl text-sm font-black transition-all duration-200 border-b-4",
                 filterDifficulty === "todos"
-                  ? "bg-[#6b4ba3] text-white"
-                  : "bg-[#16213e] text-gray-400 hover:text-white"
+                  ? "bg-purple-500 border-purple-800 text-white shadow-lg"
+                  : "bg-slate-800 border-slate-900 text-slate-400 hover:text-white hover:bg-slate-700"
               )}
             >
-              Todos
+              TODOS
             </button>
             <button
               onClick={() => setFilterDifficulty("fácil")}
               className={cn(
-                "flex-1 px-3 py-2 rounded-lg text-sm font-bold transition-all",
+                "flex-1 px-4 py-3 rounded-2xl text-sm font-black transition-all duration-200 border-b-4",
                 filterDifficulty === "fácil"
-                  ? "bg-green-600 text-white"
-                  : "bg-[#16213e] text-gray-400 hover:text-white"
+                  ? "bg-green-500 border-green-800 text-white shadow-lg"
+                  : "bg-slate-800 border-slate-900 text-slate-400 hover:text-white hover:bg-slate-700"
               )}
             >
-              Fácil
+              FÁCIL
             </button>
             <button
               onClick={() => setFilterDifficulty("médio")}
               className={cn(
-                "flex-1 px-3 py-2 rounded-lg text-sm font-bold transition-all",
+                "flex-1 px-4 py-3 rounded-2xl text-sm font-black transition-all duration-200 border-b-4",
                 filterDifficulty === "médio"
-                  ? "bg-yellow-600 text-white"
-                  : "bg-[#16213e] text-gray-400 hover:text-white"
+                  ? "bg-yellow-500 border-yellow-800 text-white shadow-lg"
+                  : "bg-slate-800 border-slate-900 text-slate-400 hover:text-white hover:bg-slate-700"
               )}
             >
-              Médio
+              MÉDIO
             </button>
             <button
               onClick={() => setFilterDifficulty("difícil")}
               className={cn(
-                "flex-1 px-3 py-2 rounded-lg text-sm font-bold transition-all",
+                "flex-1 px-4 py-3 rounded-2xl text-sm font-black transition-all duration-200 border-b-4",
                 filterDifficulty === "difícil"
-                  ? "bg-red-600 text-white"
-                  : "bg-[#16213e] text-gray-400 hover:text-white"
+                  ? "bg-rose-500 border-rose-800 text-white shadow-lg"
+                  : "bg-slate-800 border-slate-900 text-slate-400 hover:text-white hover:bg-slate-700"
               )}
             >
-              Difícil
+              DIFÍCIL
             </button>
           </div>
         </div>
         
-        <div className="flex-1 overflow-y-auto p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="flex-1 overflow-y-auto pr-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {filteredCategories.map((category) => (
               <button
                 key={category.id}
@@ -1489,38 +1863,43 @@ const PalavraSecretaCategoryModal = ({ isOpen, onClose, onSelectCategory }: { is
                   onClose();
                   toast({ title: "Categoria selecionada!", description: `"${category.name}" será usada na partida.` });
                 }}
-                className="group relative p-4 rounded-xl bg-[#16213e]/80 border border-[#3d4a5c] hover:border-[#6b4ba3] hover:-translate-y-1 transition-all duration-300 text-left"
+                className="relative p-5 rounded-3xl bg-slate-800 border-4 border-slate-900 hover:bg-slate-750 hover:-translate-y-1 hover:border-slate-700 transition-all duration-200 text-left shadow-lg group"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-4">
                   {/* Category Icon/Emoji */}
                   <div className={cn(
-                    "w-12 h-12 rounded-xl flex items-center justify-center text-2xl flex-shrink-0",
-                    category.difficulty === "fácil" && "bg-gradient-to-br from-green-600 to-green-700",
-                    category.difficulty === "médio" && "bg-gradient-to-br from-yellow-600 to-yellow-700",
-                    category.difficulty === "difícil" && "bg-gradient-to-br from-red-600 to-red-700"
+                    "w-14 h-14 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0 border-2 border-black/10",
+                    category.difficulty === "fácil" && "bg-gradient-to-br from-green-500 to-green-600",
+                    category.difficulty === "médio" && "bg-gradient-to-br from-yellow-500 to-yellow-600",
+                    category.difficulty === "difícil" && "bg-gradient-to-br from-rose-500 to-rose-600"
                   )}>
                     {category.emoji}
                   </div>
                   
                   {/* Category Info */}
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-bold text-white group-hover:text-[#6b4ba3] transition-colors truncate">
+                    <h3 className="font-black text-lg text-slate-100 group-hover:text-white transition-colors mb-1">
                       {category.name}
                     </h3>
-                    <p className="text-xs text-gray-400 mb-2 capitalize">
+                    <div className={cn(
+                      "inline-block text-xs font-bold px-2 py-0.5 rounded-full mb-2 capitalize",
+                      category.difficulty === "fácil" && "bg-green-500/20 text-green-400 border border-green-500/30",
+                      category.difficulty === "médio" && "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30",
+                      category.difficulty === "difícil" && "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+                    )}>
                       {category.difficulty}
-                    </p>
+                    </div>
                     
                     {/* Stats */}
-                    <div className="flex items-center gap-3 text-xs">
-                      <div className="flex items-center gap-1 text-gray-400">
+                    <div className="flex items-center gap-3 text-xs text-slate-400">
+                      <div className="flex items-center gap-1">
                         <Sparkles className="w-3 h-3" />
-                        <span>{category.words.length} palavras</span>
+                        <span className="font-medium">{category.words.length} palavras</span>
                       </div>
                       {category.plays !== undefined && (
-                        <div className="flex items-center gap-1 text-gray-400">
-                          <Play className="w-3 h-3 fill-gray-400" />
-                          <span>{category.plays >= 1000 ? (category.plays / 1000).toFixed(1) + "k" : category.plays}</span>
+                        <div className="flex items-center gap-1">
+                          <Play className="w-3 h-3 fill-slate-400" />
+                          <span className="font-medium">{category.plays >= 1000 ? (category.plays / 1000).toFixed(1) + "k" : category.plays}</span>
                         </div>
                       )}
                     </div>
@@ -1528,7 +1907,7 @@ const PalavraSecretaCategoryModal = ({ isOpen, onClose, onSelectCategory }: { is
 
                   {/* Select Arrow */}
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div className="w-8 h-8 rounded-full bg-[#6b4ba3] flex items-center justify-center">
+                    <div className="w-8 h-8 rounded-full bg-purple-500 flex items-center justify-center border-2 border-purple-700">
                       <Play className="w-4 h-4 fill-white" />
                     </div>
                   </div>
@@ -1549,9 +1928,476 @@ const PalavraSecretaCategoryModal = ({ isOpen, onClose, onSelectCategory }: { is
   );
 };
 
-const LobbyScreen = () => {
-  const { room, user, goToModeSelect, leaveGame, kickPlayer } = useGameStore();
+// Counter Control Component
+interface CounterControlProps {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min: number;
+  max: number;
+  icon?: React.ComponentType<{ size?: number; className?: string }>;
+}
+
+const CounterControl: React.FC<CounterControlProps> = ({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  icon: Icon
+}) => {
+  return (
+    <div className="bg-slate-800 p-3 md:p-5 rounded-2xl md:rounded-3xl border-2 md:border-4 border-slate-900 flex flex-col gap-3 md:gap-4">
+      <div className="flex items-center gap-2 md:gap-3 text-slate-300 font-bold text-base md:text-lg">
+        {Icon && <Icon size={18} className="text-orange-500 md:w-5 md:h-5" />}
+        {label}
+      </div>
+      <div className="flex items-center justify-between bg-slate-900 rounded-xl md:rounded-2xl p-1.5 md:p-2">
+        <button
+          onClick={() => onChange(Math.max(min, value - 1))}
+          disabled={value <= min}
+          className={cn(
+            "w-12 h-12 md:w-14 md:h-14 flex items-center justify-center rounded-lg md:rounded-xl font-black text-xl md:text-2xl transition-all border-b-4",
+            value <= min
+              ? "bg-slate-800 border-slate-950 text-slate-600 cursor-not-allowed"
+              : "bg-slate-700 border-slate-950 text-white hover:bg-slate-600 active:border-b-0 active:translate-y-1"
+          )}
+        >
+          -
+        </button>
+        <span className="text-3xl md:text-4xl font-black text-white w-12 md:w-16 text-center">
+          {value}
+        </span>
+        <button
+          onClick={() => onChange(Math.min(max, value + 1))}
+          disabled={value >= max}
+          className={cn(
+            "w-12 h-12 md:w-14 md:h-14 flex items-center justify-center rounded-lg md:rounded-xl font-black text-xl md:text-2xl transition-all border-b-4",
+            value >= max
+              ? "bg-slate-800 border-slate-950 text-slate-600 cursor-not-allowed"
+              : "bg-gradient-to-r from-orange-500 to-amber-500 border-orange-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-1"
+          )}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// Toggle Switch Component
+interface ToggleSwitchProps {
+  label: string;
+  subLabel?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}
+
+const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
+  label,
+  subLabel,
+  checked,
+  onChange,
+  disabled = false
+}) => {
+  return (
+    <div
+      className={cn(
+        "p-3 md:p-5 rounded-2xl md:rounded-3xl border-2 md:border-4 transition-all duration-300",
+        disabled
+          ? "bg-slate-800/50 border-slate-900 opacity-50 cursor-not-allowed"
+          : "bg-slate-800 border-slate-900 hover:border-slate-700"
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 md:gap-4">
+        <div className="flex-1 min-w-0">
+          <div className={cn(
+            "font-bold text-base md:text-lg mb-1",
+            disabled ? "text-slate-500" : "text-slate-200"
+          )}>
+            {label}
+          </div>
+          {subLabel && (
+            <p className="text-xs md:text-sm text-slate-400 leading-snug">
+              {subLabel}
+            </p>
+          )}
+        </div>
+        
+        <button
+          onClick={() => !disabled && onChange(!checked)}
+          disabled={disabled}
+          className={cn(
+            "relative w-14 h-8 md:w-16 md:h-9 rounded-full transition-all duration-300 border-b-4 shrink-0",
+            checked
+              ? "bg-gradient-to-r from-emerald-500 to-green-500 border-emerald-800"
+              : "bg-slate-600 border-slate-900"
+          )}
+        >
+          <div
+            className={cn(
+              "absolute top-0.5 md:top-1 left-0.5 md:left-1 bg-white w-6 h-6 md:w-7 md:h-7 rounded-full transition-transform duration-300 shadow-lg flex items-center justify-center",
+              checked ? "translate-x-6 md:translate-x-7" : "translate-x-0"
+            )}
+          >
+            {checked ? (
+              <Check size={14} className="text-emerald-600 md:w-4 md:h-4" strokeWidth={3} />
+            ) : (
+              <X size={14} className="text-slate-600 md:w-4 md:h-4" strokeWidth={3} />
+            )}
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// Game Config Modal Component (for Lobby)
+interface GameConfigModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const GameConfigModal: React.FC<GameConfigModalProps> = ({ isOpen, onClose }) => {
+  const { gameConfig } = useGameStore();
   const { toast } = useToast();
+  
+  // Configuration state - initialize from store or defaults
+  const [impostorCount, setImpostorCount] = useState(gameConfig?.impostorCount || 1);
+  const [enableHints, setEnableHints] = useState(gameConfig?.enableHints ?? true);
+  const [firstPlayerHintOnly, setFirstPlayerHintOnly] = useState(gameConfig?.firstPlayerHintOnly || false);
+  
+  // Config summary
+  const configSummary = useMemo(() => {
+    let hintText = '';
+    if (!enableHints) {
+      hintText = 'O impostor jogará sem dicas (Modo Hardcore)';
+    } else if (firstPlayerHintOnly) {
+      hintText = 'O impostor só terá dica se começar a rodada';
+    } else {
+      hintText = 'O impostor terá acesso à dica';
+    }
+    return { impostorCount, hintText };
+  }, [impostorCount, enableHints, firstPlayerHintOnly]);
+  
+  const handleSave = () => {
+    const config: GameConfig = {
+      impostorCount,
+      enableHints,
+      firstPlayerHintOnly: enableHints ? firstPlayerHintOnly : false
+    };
+    
+    // Save to store
+    useGameStore.setState({ gameConfig: config });
+    
+    toast({
+      title: "Configurações salvas!",
+      description: "As configurações serão aplicadas ao tema clássico no modo Palavra Secreta."
+    });
+    
+    onClose();
+  };
+  
+  if (!isOpen) return null;
+  
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+      <div className="w-full max-w-2xl max-h-[95vh] md:max-h-none bg-[#242642] rounded-2xl md:rounded-[3rem] shadow-2xl border-4 border-[#2f3252] relative animate-scale-in flex flex-col md:block overflow-hidden md:overflow-visible">
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 md:p-10 pb-4 md:pb-0 md:mb-8 shrink-0">
+          <div className="flex-1 min-w-0">
+            <h2 className="text-base md:text-2xl lg:text-3xl font-black text-white leading-tight md:leading-normal">
+              Configurações da Partida
+            </h2>
+            <p className="text-slate-400 text-xs md:text-sm font-medium leading-tight md:leading-normal">Apenas para tema clássico - Palavra Secreta</p>
+          </div>
+          <button 
+            onClick={onClose}
+            className="p-2 md:p-3 bg-slate-800 rounded-xl md:rounded-2xl hover:bg-slate-700 transition-colors border-b-4 border-slate-950 active:border-b-0 active:translate-y-1 shrink-0 ml-2"
+          >
+            <X size={20} strokeWidth={3} className="text-slate-300 md:w-6 md:h-6" />
+          </button>
+        </div>
+
+        {/* Conteúdo das configurações */}
+        <div className="overflow-y-auto md:overflow-visible px-4 md:px-10 pb-4 md:pb-0 flex-1 md:flex-none">
+          <div className="space-y-4 md:space-y-6 md:mb-8">
+            {/* Contador de Impostores */}
+            <CounterControl 
+              label="Quantidade de Impostores" 
+              value={impostorCount} 
+              onChange={setImpostorCount}
+              min={1}
+              max={5}
+              icon={AlertTriangle}
+            />
+
+            {/* Divisor */}
+            <div className="h-px bg-slate-700 my-4 md:my-6" />
+
+            {/* Seção de Dicas */}
+            <div className="space-y-3 md:space-y-4">
+              <div className="flex items-center gap-2 text-slate-400 text-xs md:text-sm uppercase tracking-wider font-semibold px-1">
+                <HelpCircle size={14} />
+                <span>Sistema de Dicas</span>
+              </div>
+
+              <ToggleSwitch 
+                label="Dica para o Impostor"
+                subLabel="O impostor recebe uma pista vaga sobre a palavra."
+                checked={enableHints}
+                onChange={setEnableHints}
+              />
+
+              <ToggleSwitch 
+                label="Dica Apenas se for o Primeiro"
+                subLabel="Aumenta a dificuldade. Se o impostor não for o primeiro a falar, ele não recebe dica."
+                checked={firstPlayerHintOnly}
+                onChange={setFirstPlayerHintOnly}
+                disabled={!enableHints}
+              />
+            </div>
+
+            {/* Resumo visual */}
+            <div className="bg-slate-950/50 rounded-xl p-3 md:p-4 border border-slate-800/50 flex items-start gap-2 md:gap-3">
+              <Info className="text-indigo-400 shrink-0 mt-0.5" size={16} />
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Haverá <strong className="text-red-400">{configSummary.impostorCount} impostor(es)</strong> nesta rodada. 
+                {' '}{configSummary.hintText}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Botões de ação */}
+        <div className="flex gap-2 md:gap-3 p-4 md:p-10 pt-4 md:pt-0 shrink-0">
+          <button 
+            onClick={onClose}
+            className="flex-1 px-4 md:px-8 py-3 md:py-4 rounded-xl md:rounded-2xl font-black text-sm md:text-lg tracking-wide transition-all duration-300 border-b-4 md:border-b-[6px] shadow-xl bg-slate-700 border-slate-900 text-slate-300 hover:bg-slate-600 active:border-b-0 active:translate-y-2"
+          >
+            CANCELAR
+          </button>
+          <button 
+            onClick={handleSave}
+            className="flex-1 px-4 md:px-8 py-3 md:py-4 rounded-xl md:rounded-2xl font-black text-sm md:text-lg tracking-wide flex items-center justify-center gap-2 md:gap-3 transition-all duration-300 border-b-4 md:border-b-[6px] shadow-xl bg-gradient-to-r from-green-500 to-emerald-500 border-green-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2"
+          >
+            <Check size={20} strokeWidth={3} className="md:w-6 md:h-6" />
+            SALVAR
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Game Config Screen Component
+const GameConfigScreen = () => {
+  const { 
+    room, 
+    user, 
+    selectedMode, 
+    backToModeSelect, 
+    startGameWithConfig 
+  } = useGameStore();
+  
+  const { toast } = useToast();
+  const [isStarting, setIsStarting] = useState(false);
+  
+  // Configuration state
+  const [impostorCount, setImpostorCount] = useState(1);
+  const [enableHints, setEnableHints] = useState(true);
+  const [firstPlayerHintOnly, setFirstPlayerHintOnly] = useState(false);
+  
+  const isHost = room && user && room.hostId === user.uid;
+  
+  // Get theme code from sessionStorage if needed
+  const selectedThemeCode = sessionStorage.getItem('selectedThemeCode');
+  
+  // Config summary
+  const configSummary = useMemo(() => {
+    let hintText = '';
+    if (!enableHints) {
+      hintText = 'O impostor jogará sem dicas (Modo Hardcore)';
+    } else if (firstPlayerHintOnly) {
+      hintText = 'O impostor só terá dica se começar a rodada';
+    } else {
+      hintText = 'O impostor terá acesso à dica';
+    }
+    return { impostorCount, hintText };
+  }, [impostorCount, enableHints, firstPlayerHintOnly]);
+  
+  const handleStartGame = async () => {
+    if (!isHost) {
+      toast({
+        title: "Acesso negado",
+        description: "Apenas o host pode iniciar a partida",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    if (!room || !selectedMode) return;
+    
+    // Validate player count
+    if (room.players.length <= impostorCount) {
+      toast({
+        title: "Jogadores insuficientes",
+        description: `Você precisa de pelo menos ${impostorCount + 1} jogadores para ${impostorCount} impostor(es)`,
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    setIsStarting(true);
+    
+    try {
+      const config: GameConfig = {
+        impostorCount,
+        enableHints,
+        firstPlayerHintOnly: enableHints ? firstPlayerHintOnly : false
+      };
+      
+      await startGameWithConfig(config, selectedThemeCode || undefined);
+    } catch (error) {
+      toast({
+        title: "Erro ao iniciar",
+        description: "Não foi possível iniciar a partida. Tente novamente.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsStarting(false);
+    }
+  };
+  
+  const handleBack = () => {
+    backToModeSelect();
+  };
+  
+  if (!isHost) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-6 p-6">
+        <div className="w-20 h-20 rounded-full bg-blue-500/10 border-4 border-blue-500/20 flex items-center justify-center">
+          <Clock className="w-10 h-10 text-blue-500 animate-pulse" />
+        </div>
+        <div className="text-center">
+          <h2 className="text-2xl font-black text-white mb-2">Aguardando o Host</h2>
+          <p className="text-slate-400 font-medium">O host está configurando a partida...</p>
+        </div>
+      </div>
+    );
+  }
+  
+  return (
+    <div className="flex flex-col w-full max-w-2xl h-full py-6 px-4 animate-fade-in relative z-10">
+      {/* Elementos decorativos de fundo */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-purple-600/20 rounded-full blur-[100px] animate-pulse"></div>
+        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '1000ms' }}></div>
+      </div>
+      
+      <div className="bg-[#242642] rounded-[3rem] p-6 md:p-10 shadow-2xl border-4 border-[#2f3252] relative z-10">
+        {/* Header com botão de voltar */}
+        <div className="flex items-center gap-4 mb-8">
+          <button 
+            onClick={handleBack}
+            className="p-3 bg-slate-800 rounded-2xl hover:bg-slate-700 transition-colors border-b-4 border-slate-950 active:border-b-0 active:translate-y-1"
+          >
+            <ArrowLeft size={24} strokeWidth={3} className="text-slate-300" />
+          </button>
+          <div className="flex-1">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="p-2 bg-orange-500/10 rounded-xl border-2 border-orange-500/20">
+                <Settings className="w-6 h-6 text-orange-500" />
+              </div>
+              <h2 className="text-2xl md:text-3xl font-black text-white">
+                Configuração da Partida
+              </h2>
+            </div>
+            <p className="text-slate-400 font-medium">Personalize as regras do jogo</p>
+          </div>
+        </div>
+
+        {/* Conteúdo das configurações */}
+        <div className="space-y-6 mb-8">
+          {/* Contador de Impostores */}
+          <CounterControl 
+            label="Quantidade de Impostores" 
+            value={impostorCount} 
+            onChange={setImpostorCount}
+            min={1}
+            max={5}
+            icon={AlertTriangle}
+          />
+
+          {/* Divisor */}
+          <div className="h-px bg-slate-700 my-6" />
+
+          {/* Seção de Dicas */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-slate-400 text-sm uppercase tracking-wider font-semibold px-1">
+              <HelpCircle size={14} />
+              <span>Sistema de Dicas</span>
+            </div>
+
+            <ToggleSwitch 
+              label="Dica para o Impostor"
+              subLabel="O impostor recebe uma pista vaga sobre a palavra."
+              checked={enableHints}
+              onChange={setEnableHints}
+            />
+
+            <ToggleSwitch 
+              label="Dica Apenas se for o Primeiro"
+              subLabel="Aumenta a dificuldade. Se o impostor não for o primeiro a falar, ele não recebe dica."
+              checked={firstPlayerHintOnly}
+              onChange={setFirstPlayerHintOnly}
+              disabled={!enableHints}
+            />
+          </div>
+
+          {/* Resumo visual */}
+          <div className="bg-slate-950/50 rounded-xl p-4 border border-slate-800/50 flex items-start gap-3">
+            <Info className="text-indigo-400 shrink-0 mt-0.5" size={18} />
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Haverá <strong className="text-red-400">{configSummary.impostorCount} impostor(es)</strong> nesta rodada. 
+              {' '}{configSummary.hintText}
+            </p>
+          </div>
+        </div>
+
+        {/* Botão de ação principal */}
+        <button 
+          onClick={handleStartGame}
+          disabled={isStarting}
+          className={cn(
+            "w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl",
+            isStarting
+              ? "bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed"
+              : "bg-gradient-to-r from-green-500 to-emerald-500 border-green-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2"
+          )}
+        >
+          {isStarting ? (
+            <>
+              <Loader2 size={28} className="animate-spin" />
+              INICIANDO...
+            </>
+          ) : (
+            <>
+              <Play size={28} className="fill-current animate-bounce" />
+              INICIAR PARTIDA
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const LobbyScreen = () => {
+  const { room, user, goToModeSelect, leaveGame, kickPlayer, gameConfig } = useGameStore();
+  const { toast } = useToast();
+  const [showConfigModal, setShowConfigModal] = useState(false);
 
   if (!room) return null;
 
@@ -1561,39 +2407,75 @@ const LobbyScreen = () => {
   const isWaitingForNextRound = currentPlayer?.waitingForGame === true && room.status === 'playing';
 
   const copyLink = () => {
-    navigator.clipboard.writeText(window.location.origin + "/#" + room.code);
+    const shareLink = `${window.location.origin}/sala/${room.code}`;
+    navigator.clipboard.writeText(shareLink);
     toast({ title: "Copiado!", description: "Link da sala copiado para a área de transferência." });
   };
 
   return (
-    <div className="flex flex-col w-full max-w-md h-full py-6 px-4 animate-fade-in relative z-10">
-      {/* Overlay escuro para contraste */}
-      <div className="absolute inset-0 bg-[#0a1628]/90 -z-10 rounded-2xl"></div>
-      
-      <div className="w-full flex justify-between items-center mb-6 border-b border-[#3d4a5c] pb-4">
-        <div onClick={copyLink} className="cursor-pointer group">
-          <p className="text-gray-300 text-[10px] uppercase tracking-widest mb-1 group-hover:text-[#e07b39] transition-colors">Código da Sala</p>
-          <h2 className="text-4xl font-black tracking-widest font-mono flex items-center gap-3">
-            <span className="text-[#e07b39]" data-testid="text-room-code">{room.code}</span>
-            <Copy className="w-4 h-4 text-gray-300 group-hover:text-[#e07b39] transition-colors" />
-          </h2>
-        </div>
-        <Button 
-          variant="ghost" 
-          size="icon"
-          onClick={leaveGame}
-          className="w-10 h-10 rounded-xl border-2 border-[#3d4a5c] hover:border-[#c44536] hover:bg-[#c44536]/10 text-gray-300 hover:text-[#c44536] transition-all"
-          data-testid="button-leave-room"
-        >
-          <LogOut className="w-5 h-5" />
-        </Button>
+    <div className="flex flex-col w-full max-w-2xl h-full py-6 px-4 animate-fade-in relative z-10">
+      {/* Elementos decorativos de fundo */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-purple-600/20 rounded-full blur-[100px] animate-pulse"></div>
+        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '1000ms' }}></div>
       </div>
+      
+      <div className="bg-[#242642] rounded-[3rem] p-6 md:p-10 shadow-2xl border-4 border-[#2f3252] relative z-10">
+        {/* Header com código da sala */}
+        <div className="flex flex-col md:flex-row justify-between items-center gap-4 mb-8">
+          <div onClick={copyLink} className="cursor-pointer group flex-1 text-center md:text-left">
+            <p className="text-slate-400 text-xs uppercase tracking-widest mb-2 font-bold group-hover:text-orange-400 transition-colors">
+              Código da Sala
+            </p>
+            <div className="flex items-center justify-center md:justify-start gap-3">
+              <h2 className="text-5xl md:text-6xl font-black tracking-widest font-mono text-orange-500 group-hover:text-orange-400 transition-colors" data-testid="text-room-code">
+                {room.code}
+              </h2>
+              <div className="p-3 bg-orange-500/10 rounded-2xl border-2 border-orange-500/20 group-hover:bg-orange-500/20 transition-colors">
+                <Copy className="w-6 h-6 text-orange-500" />
+              </div>
+            </div>
+            <p className="text-slate-500 text-xs mt-2 font-medium">Clique para copiar o link</p>
+          </div>
+          
+          <div className="flex gap-2">
+            {isHost && (
+              <button 
+                onClick={() => setShowConfigModal(true)}
+                className="p-3 bg-slate-800 rounded-2xl hover:bg-orange-500 transition-all border-b-4 border-slate-950 hover:border-orange-700 active:border-b-0 active:translate-y-1 text-slate-400 hover:text-white group"
+                title="Configurações da Partida"
+              >
+                <Settings size={24} strokeWidth={3} className="group-hover:animate-pulse" />
+              </button>
+            )}
+            
+            <button 
+              onClick={leaveGame}
+              className="p-3 bg-slate-800 rounded-2xl hover:bg-rose-500 transition-all border-b-4 border-slate-950 hover:border-rose-700 active:border-b-0 active:translate-y-1 text-slate-400 hover:text-white group"
+              data-testid="button-leave-room"
+            >
+              <LogOut size={24} strokeWidth={3} className="group-hover:animate-pulse" />
+            </button>
+          </div>
+        </div>
 
-      <div className="flex-1 w-full card-retro p-4 mb-4 overflow-y-auto scrollbar-hide">
-        <h3 className="text-gray-300 text-xs font-bold uppercase mb-4 flex items-center gap-2 tracking-widest">
-          Tripulantes ({players.length})
-          <span className="flex-1 h-[1px] bg-[#3d4a5c]"></span>
-        </h3>
+      {/* Lista de Jogadores */}
+      <div className="flex-1 w-full mb-6 overflow-y-auto scrollbar-hide">
+        <div className="flex items-center justify-between gap-3 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-500/10 rounded-xl border-2 border-blue-500/20">
+              <Users className="w-5 h-5 text-blue-500" />
+            </div>
+            <h3 className="text-white text-lg font-black">
+              Tripulantes na Nave
+            </h3>
+            <div className="px-3 py-1 bg-blue-500 text-white text-sm font-black rounded-full border-2 border-blue-700">
+              {players.length}
+            </div>
+          </div>
+          <VoiceChatJoinButton />
+        </div>
+        
         <ul className="space-y-3 pb-4">
           {players.map((p) => {
             const isMe = p.uid === user?.uid;
@@ -1604,96 +2486,156 @@ const LobbyScreen = () => {
               <li 
                 key={p.uid} 
                 className={cn(
-                  "p-3 rounded-xl flex items-center justify-between border-2 transition-all duration-300",
-                  isMe ? "border-[#3d8b5f] bg-[#3d8b5f]/10" : "border-[#3d4a5c] bg-[#16213e]/50 hover:border-[#4a90a4]"
+                  "relative p-4 rounded-3xl flex items-center justify-between border-4 transition-all duration-200",
+                  isMe 
+                    ? "bg-emerald-500 border-emerald-700 shadow-[0_6px_0_0_rgba(0,0,0,0.2)]" 
+                    : "bg-slate-800 border-slate-900 hover:bg-slate-750 hover:-translate-y-1 shadow-lg"
                 )}
                 data-testid={`player-${p.uid}`}
               >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold border-2",
-                    isMe ? "border-[#3d8b5f] text-[#3d8b5f] bg-[#3d8b5f]/20" : "border-[#3d4a5c] text-gray-400"
-                  )}>
-                    {initial}
+                {/* Badge Capitão */}
+                {isPlayerHost && (
+                  <div className="absolute -top-2 -right-2 bg-yellow-400 text-yellow-900 rounded-full p-1.5 border-3 border-yellow-600 shadow-sm z-10">
+                    <Crown size={16} fill="currentColor" />
                   </div>
-                  <div className="flex flex-col">
+                )}
+                
+                <div className="flex items-center gap-4 flex-1">
+                  {/* Avatar com indicador de fala */}
+                  <div className="relative">
+                    <div className={cn(
+                      "w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-black border-2 border-black/10 shrink-0",
+                      isMe ? "bg-white/20 text-white" : "bg-blue-500 text-white"
+                    )}>
+                      {initial}
+                    </div>
+                    <SpeakingIndicator playerId={p.uid} isCurrentUser={isMe} />
+                  </div>
+                  
+                  {/* Info */}
+                  <div className="flex flex-col flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={cn("font-medium", isMe ? "text-[#3d8b5f]" : "text-white")}>
-                        {p.name} {isMe && '(Você)'}
+                      <span className={cn(
+                        "font-black text-lg leading-tight",
+                        isMe ? "text-white" : "text-slate-100"
+                      )}>
+                        {p.name}
                       </span>
-                      {p.waitingForGame && (
-                        <span className="text-[11px] text-gray-400 italic opacity-60">
-                          Aguardando partida acabar
+                      {isMe && (
+                        <span className="text-xs font-bold px-2 py-0.5 bg-white/20 text-white rounded-full border border-white/30">
+                          VOCÊ
                         </span>
                       )}
                     </div>
+                    
+                    {p.waitingForGame && (
+                      <span className="text-xs text-white/70 font-medium mt-1">
+                        ⏳ Aguardando partida acabar
+                      </span>
+                    )}
+                    
                     {isPlayerHost && (
-                      <span className="text-[10px] text-[#e9c46a] uppercase tracking-widest font-bold flex items-center gap-1">
-                        <Crown className="w-3 h-3" /> Capitão
+                      <span className="text-xs text-yellow-400 font-bold mt-1 flex items-center gap-1">
+                        <Crown className="w-3 h-3" fill="currentColor" /> CAPITÃO DA NAVE
                       </span>
                     )}
                   </div>
                 </div>
-                {isHost && !isMe && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => kickPlayer(p.uid)}
-                    className="w-8 h-8 rounded-lg border border-[#3d4a5c] hover:border-[#c44536] hover:bg-[#c44536]/10 text-gray-400 hover:text-[#c44536] transition-all"
-                    data-testid={`button-kick-${p.uid}`}
-                    title="Expulsar jogador"
-                  >
-                    <UserX className="w-4 h-4" />
-                  </Button>
-                )}
+                
+                {/* Controles de voz e expulsar */}
+                <div className="flex items-center">
+                  <VoiceControlButton playerId={p.uid} isCurrentUser={isMe} />
+                  
+                  {/* Botão Expulsar */}
+                  {isHost && !isMe && (
+                    <button
+                      onClick={() => kickPlayer(p.uid)}
+                      className="p-2 bg-slate-900 rounded-xl hover:bg-rose-500 transition-all border-b-3 border-slate-950 hover:border-rose-700 active:border-b-0 active:translate-y-1 text-slate-400 hover:text-white group ml-2"
+                      data-testid={`button-kick-${p.uid}`}
+                      title="Expulsar jogador"
+                    >
+                      <UserX className="w-5 h-5 group-hover:animate-pulse" strokeWidth={2.5} />
+                    </button>
+                  )}
+                </div>
               </li>
             );
           })}
         </ul>
       </div>
 
+      {/* Ações do Lobby */}
       {isWaitingForNextRound ? (
-        <div className="w-full text-center text-[#e9c46a] py-4 flex flex-col items-center gap-3">
-          <div className="flex gap-2">
-            <div className="w-2 h-2 bg-[#e9c46a] rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
-            <div className="w-2 h-2 bg-[#e9c46a] rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
-            <div className="w-2 h-2 bg-[#e9c46a] rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+        <div className="w-full text-center py-6 flex flex-col items-center gap-4 bg-amber-500/10 rounded-3xl border-4 border-amber-500/20">
+          <div className="p-4 bg-amber-500/20 rounded-2xl">
+            <Clock className="w-8 h-8 text-amber-400 animate-pulse" />
           </div>
-          <p className="text-sm font-medium">Aguardando próxima rodada...</p>
-          <p className="text-xs text-gray-300">Você entrará quando a rodada começar</p>
+          <div>
+            <p className="text-amber-400 font-black text-lg mb-1">Aguardando próxima rodada...</p>
+            <p className="text-slate-400 text-sm font-medium">Você entrará quando a rodada começar</p>
+          </div>
+          <div className="flex gap-2">
+            <div className="w-3 h-3 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+            <div className="w-3 h-3 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+            <div className="w-3 h-3 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+          </div>
         </div>
       ) : isHost ? (
-        <div className="w-full animate-fade-in space-y-3">
-          <Button 
+        <div className="w-full animate-fade-in space-y-4">
+          <button 
             onClick={goToModeSelect}
             disabled={players.length < 3}
-            className="w-full h-16 btn-retro-primary font-bold text-lg transition-all active:scale-[0.98] disabled:opacity-30 disabled:cursor-not-allowed"
+            className={cn(
+              "w-full px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl",
+              players.length >= 3
+                ? 'bg-gradient-to-r from-purple-500 to-violet-500 border-purple-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2' 
+                : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+            )}
             data-testid="button-start-game"
           >
-            <Play className="mr-2 fill-current" /> ESCOLHER MODO
-          </Button>
+            <Play size={28} className={players.length >= 3 ? 'animate-bounce fill-current' : 'fill-current'} />
+            {players.length >= 3 ? 'ESCOLHER MODO' : 'AGUARDANDO TRIPULANTES'}
+          </button>
           {players.length < 3 && (
-            <p className="text-center text-xs text-[#c44536] mt-3">Mínimo de 3 tripulantes</p>
+            <div className="flex items-center justify-center gap-2 text-rose-400">
+              <Info size={16} />
+              <p className="text-sm font-bold">Mínimo de 3 tripulantes para iniciar</p>
+            </div>
           )}
         </div>
       ) : (
-        <div className="w-full text-center text-gray-300 py-4 flex flex-col items-center gap-3">
-          <div className="flex gap-2">
-            <div className="w-2 h-2 bg-[#4a90a4] rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
-            <div className="w-2 h-2 bg-[#4a90a4] rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
-            <div className="w-2 h-2 bg-[#4a90a4] rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+        <div className="w-full text-center py-6 flex flex-col items-center gap-4 bg-blue-500/10 rounded-3xl border-4 border-blue-500/20">
+          <div className="p-4 bg-blue-500/20 rounded-2xl">
+            <Crown className="w-8 h-8 text-blue-400 animate-pulse" />
           </div>
-          <p className="text-sm">Aguardando o capitão iniciar...</p>
+          <div>
+            <p className="text-blue-400 font-black text-lg mb-1">Aguardando o capitão...</p>
+            <p className="text-slate-400 text-sm font-medium">O capitão escolherá o modo de jogo</p>
+          </div>
+          <div className="flex gap-2">
+            <div className="w-3 h-3 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+            <div className="w-3 h-3 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+            <div className="w-3 h-3 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+          </div>
         </div>
       )}
+      </div>
 
       <LobbyChat />
+      
+      {/* Modal de Configuração */}
+      {showConfigModal && (
+        <GameConfigModal 
+          isOpen={showConfigModal}
+          onClose={() => setShowConfigModal(false)}
+        />
+      )}
     </div>
   );
 };
 
 const ModeSelectScreen = () => {
-  const { room, user, gameModes, selectedMode, selectMode, startGame, backToLobby, fetchGameModes, showSpeakingOrderWheel, speakingOrder, setSpeakingOrder, setShowSpeakingOrderWheel } = useGameStore();
+  const { room, user, gameModes, selectedMode, selectMode, startGame, startGameWithConfig, gameConfig, backToLobby, fetchGameModes, showSpeakingOrderWheel, speakingOrder, setSpeakingOrder, setShowSpeakingOrderWheel } = useGameStore();
   const { toast } = useToast();
   const [isStarting, setIsStarting] = useState(false);
   const [communityThemes, setCommunityThemes] = useState<PublicTheme[]>([]);
@@ -1726,28 +2668,46 @@ const ModeSelectScreen = () => {
     
     setIsStarting(true);
     
-    // Se é modo de perguntas diferentes, pula sorteio
-    if (selectedMode === 'perguntasDiferentes') {
-      await startGame();
-      setIsStarting(false);
-      return;
-    }
-    
-    // Se é palavraComunidade, precisa ter um tema selecionado
-    if (selectedMode === 'palavraComunidade') {
-      if (!selectedThemeCode) {
-        toast({ title: "Selecione um tema", description: "Escolha um tema da comunidade para jogar", variant: "destructive" });
-        setIsStarting(false);
-        return;
+    try {
+      // Se é palavraComunidade, precisa ter um tema selecionado
+      if (selectedMode === 'palavraComunidade') {
+        if (!selectedThemeCode) {
+          toast({ title: "Selecione um tema", description: "Escolha um tema da comunidade para jogar", variant: "destructive" });
+          setIsStarting(false);
+          return;
+        }
       }
-      await startGame(selectedThemeCode);
+      
+      // Check if it's Palavra Secreta with classic theme (no custom theme code)
+      const isClassicPalavraSecreta = selectedMode === 'palavraSecreta' && !selectedThemeCode;
+      
+      // If classic Palavra Secreta and has gameConfig, use it
+      if (isClassicPalavraSecreta && gameConfig) {
+        // Validate player count
+        if (room.players.length <= gameConfig.impostorCount) {
+          toast({
+            title: "Jogadores insuficientes",
+            description: `Você precisa de pelo menos ${gameConfig.impostorCount + 1} jogadores para ${gameConfig.impostorCount} impostor(es)`,
+            variant: "destructive"
+          });
+          setIsStarting(false);
+          return;
+        }
+        
+        await startGameWithConfig(gameConfig, selectedThemeCode || undefined);
+      } else {
+        // For other modes or custom themes, start normally
+        await startGame(selectedThemeCode || undefined);
+      }
+    } catch (error) {
+      toast({
+        title: "Erro ao iniciar",
+        description: "Não foi possível iniciar a partida. Tente novamente.",
+        variant: "destructive"
+      });
+    } finally {
       setIsStarting(false);
-      return;
     }
-    
-    // Para outros modos, inicia direto (sorteio aparecerá depois)
-    await startGame();
-    setIsStarting(false);
   };
 
   const handleBackClick = () => {
@@ -1783,9 +2743,28 @@ const ModeSelectScreen = () => {
     if (selectedMode === 'palavraComunidade') {
       loadCommunityThemes();
       
+      // Check if theme code is already in sessionStorage (from gallery)
+      const themeCodeFromStorage = sessionStorage.getItem('selectedThemeCode');
       const selectedThemeId = sessionStorage.getItem('selectedThemeId');
       
-      if (selectedThemeId) {
+      if (themeCodeFromStorage && !selectedThemeCode) {
+        // Use the theme code directly from storage
+        setSelectedThemeCode(themeCodeFromStorage);
+        
+        if (autoStart === 'true' && isHost) {
+          setShouldAutoStart(true);
+        }
+        
+        // Clean up after setting
+        sessionStorage.removeItem('selectedThemeId');
+        sessionStorage.removeItem('selectedThemeCode');
+        
+        toast({ 
+          title: "Tema selecionado!", 
+          description: "Tema da comunidade carregado com sucesso" 
+        });
+      } else if (selectedThemeId && !selectedThemeCode) {
+        // Fallback: fetch theme by ID if code not available
         fetch('/api/themes/public')
           .then(res => res.json())
           .then(themes => {
@@ -1795,16 +2774,15 @@ const ModeSelectScreen = () => {
               
               if (autoStart === 'true' && isHost) {
                 setShouldAutoStart(true);
-                sessionStorage.removeItem('selectedThemeId');
-                sessionStorage.removeItem('selectedThemeCode');
-              } else {
-                toast({ 
-                  title: "Tema selecionado!", 
-                  description: `"${theme.titulo}" está pronto para jogar` 
-                });
-                sessionStorage.removeItem('selectedThemeId');
-                sessionStorage.removeItem('selectedThemeCode');
               }
+              
+              sessionStorage.removeItem('selectedThemeId');
+              sessionStorage.removeItem('selectedThemeCode');
+              
+              toast({ 
+                title: "Tema selecionado!", 
+                description: `"${theme.titulo}" está pronto para jogar` 
+              });
             }
           })
           .catch(err => console.error('Failed to load selected theme:', err));
@@ -1817,7 +2795,7 @@ const ModeSelectScreen = () => {
     } else {
       setSelectedThemeCode(null);
     }
-  }, [selectedMode, isHost, toast]);
+  }, [selectedMode, isHost, toast, selectedThemeCode]);
 
   // Auto-start game when ready
   useEffect(() => {
@@ -1834,63 +2812,121 @@ const ModeSelectScreen = () => {
   if (!room) return null;
 
   return (
-    <div className="flex flex-col w-full max-w-4xl h-full py-6 px-4 animate-fade-in relative z-10">
-      {/* Overlay escuro para contraste */}
-      <div className="absolute inset-0 bg-[#0a1628]/90 -z-10 rounded-2xl"></div>
-      
-      <div className="flex items-center gap-4 mb-6">
-        <Button 
-          variant="ghost" 
-          size="icon"
-          onClick={handleBackClick}
-          className="w-10 h-10 rounded-lg border border-[#3d4a5c] hover:border-[#4a90a4] text-gray-300 hover:text-[#4a90a4] transition-all"
-          data-testid="button-back-to-lobby"
-          title={isHost ? "Voltar ao lobby (todos os jogadores serão levados)" : "Voltar ao lobby"}
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <div>
-          <h2 className="text-2xl font-bold text-white drop-shadow-lg">Escolha o Modo</h2>
-          <p className="text-gray-200 text-sm">Selecione como jogar</p>
-        </div>
+    <div className="flex flex-col w-full max-w-6xl h-full py-6 px-4 animate-fade-in relative z-10">
+      {/* Elementos decorativos de fundo */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-purple-600/20 rounded-full blur-[100px] animate-pulse"></div>
+        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '1000ms' }}></div>
       </div>
+      
+      <div className="bg-[#242642] rounded-[3rem] p-6 md:p-10 shadow-2xl border-4 border-[#2f3252] relative z-10">
+        <div className="flex flex-col md:flex-row items-center md:items-start gap-4 mb-8 text-center md:text-left">
+          <button 
+            onClick={handleBackClick}
+            className="p-3 bg-slate-800 rounded-2xl hover:bg-slate-700 transition-colors border-b-4 border-slate-950 active:border-b-0 active:translate-y-1 text-slate-400 hover:text-white"
+            data-testid="button-back-to-lobby"
+            title={isHost ? "Voltar ao lobby (todos os jogadores serão levados)" : "Voltar ao lobby"}
+          >
+            <ArrowLeft size={24} strokeWidth={3} />
+          </button>
+          <div className="flex-1">
+            <h2 className="text-2xl md:text-3xl font-black text-white mb-2">
+              Como vamos jogar hoje?
+            </h2>
+            <p className="text-slate-400 font-medium text-base md:text-lg max-w-2xl">
+              Selecione o modo que mais combina com a sua galera. O Impostor está pronto...
+            </p>
+          </div>
+        </div>
 
-      <div className="flex-1 overflow-y-auto pb-4 scrollbar-hide">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {gameModes.map((mode) => (
-            <button
-              key={mode.id}
-              onClick={() => selectMode(mode.id as GameModeType)}
-              className={cn(
-                "w-full p-4 rounded-xl border-2 text-left transition-all duration-300",
-                selectedMode === mode.id 
-                  ? "border-[#4a90a4] bg-[#4a90a4]/10" 
-                  : "border-[#3d4a5c] bg-[#16213e]/80 hover:border-gray-500"
-              )}
-              style={selectedMode === mode.id ? { boxShadow: '0 4px 0 rgba(58, 77, 96, 0.5)' } : {}}
-            >
-              <div className="flex items-start gap-4">
-                <div className={cn(
-                  "w-12 h-12 rounded-lg flex items-center justify-center text-2xl border-2 shrink-0",
-                  selectedMode === mode.id ? "border-[#4a90a4] bg-[#4a90a4]/10" : "border-[#3d4a5c] bg-black"
-                )}>
-                  {getModeEmoji(mode.id)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-white font-bold text-lg">{mode.title}</h3>
-                  <p className="text-gray-200 text-sm mt-1">{mode.desc}</p>
-                </div>
-                {selectedMode === mode.id && (
-                  <div className="w-6 h-6 rounded-full bg-[#4a90a4] flex items-center justify-center shrink-0"
-                       style={{ boxShadow: '0 2px 0 rgba(74, 144, 164, 0.5)' }}>
-                    <svg className="w-4 h-4 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                    </svg>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+          {gameModes
+            .filter(mode => mode.id !== 'palavraComunidade') // Esconde modo de temas customizados
+            .map((mode, index) => {
+            const Icon = getModeIcon(mode.id);
+            const theme = getModeTheme(mode.id);
+            const difficulty = getModeDifficulty(mode.id);
+            const isSelected = selectedMode === mode.id;
+            const isRecommended = mode.id === 'palavraSecreta';
+            
+            const themeColors = {
+              blue: { bg: 'bg-blue-500', border: 'border-blue-700', iconBg: 'bg-blue-600' },
+              green: { bg: 'bg-emerald-500', border: 'border-emerald-700', iconBg: 'bg-emerald-600' },
+              red: { bg: 'bg-rose-500', border: 'border-rose-700', iconBg: 'bg-rose-600' },
+              yellow: { bg: 'bg-amber-400', border: 'border-amber-600', iconBg: 'bg-amber-500' },
+              purple: { bg: 'bg-violet-500', border: 'border-violet-700', iconBg: 'bg-violet-600' },
+              pink: { bg: 'bg-pink-500', border: 'border-pink-700', iconBg: 'bg-pink-600' }
+            };
+            
+            const colors = themeColors[theme as keyof typeof themeColors];
+            
+            return (
+              <div 
+                key={mode.id}
+                onClick={() => {
+                  // Se for palavraComunidade (CUSTOM), redireciona para galeria
+                  if (mode.id === 'palavraComunidade') {
+                    window.location.href = '/temas';
+                  } else {
+                    selectMode(mode.id as GameModeType);
+                  }
+                }}
+                className={cn(
+                  "relative p-5 rounded-3xl cursor-pointer transition-all duration-200 flex flex-col gap-4 h-full border-4",
+                  isSelected 
+                    ? `${colors.bg} ${colors.border} -translate-y-2 shadow-[0_10px_0_0_rgba(0,0,0,0.2)]` 
+                    : 'bg-slate-800 border-slate-900 hover:bg-slate-750 hover:-translate-y-1 hover:border-slate-700 shadow-lg'
+                )}
+              >
+                {/* Badge Recomendado */}
+                {isRecommended && !isSelected && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-yellow-400 text-yellow-900 text-xs font-black px-3 py-1 rounded-full border-2 border-yellow-600 shadow-sm z-10 flex items-center gap-1 w-max">
+                    <Star size={12} fill="currentColor" /> RECOMENDADO
                   </div>
                 )}
+
+                {/* Check Icon */}
+                {isSelected && (
+                  <div className="absolute -top-3 -right-3 bg-white text-green-600 rounded-full p-1 border-4 border-green-600 shadow-sm animate-in zoom-in spin-in-12 duration-300">
+                    <Check size={20} strokeWidth={4} />
+                  </div>
+                )}
+
+                {/* Header do Card */}
+                <div className="flex justify-between items-start">
+                  <div className={cn(
+                    "p-3 rounded-2xl border-2 border-black/10",
+                    isSelected ? 'bg-white/20 text-white' : `${colors.bg} text-white`
+                  )}>
+                    <Icon size={32} strokeWidth={2.5} />
+                  </div>
+                  
+                  <div className={cn(
+                    "text-xs font-bold px-3 py-1 rounded-full border-2 border-black/10",
+                    isSelected ? 'bg-black/20 text-white' : 'bg-slate-900 text-slate-400'
+                  )}>
+                    {difficulty.toUpperCase()}
+                  </div>
+                </div>
+
+                {/* Conteúdo */}
+                <div className="flex flex-col gap-1">
+                  <h3 className={cn(
+                    "font-black text-xl leading-tight",
+                    isSelected ? 'text-white' : 'text-slate-100'
+                  )}>
+                    {mode.title}
+                  </h3>
+                  <p className={cn(
+                    "text-sm font-medium leading-relaxed",
+                    isSelected ? 'text-white/90' : 'text-slate-400'
+                  )}>
+                    {mode.desc}
+                  </p>
+                </div>
               </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
         
         {selectedMode === 'palavraComunidade' && (
@@ -1908,11 +2944,11 @@ const ModeSelectScreen = () => {
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-semibold text-[#6b4ba3]">Tema Selecionado</p>
-                    <p className="text-xs text-gray-400">Pronto para iniciar a partida!</p>
+                    <p className="text-xs text-gray-300">Pronto para iniciar a partida!</p>
                   </div>
                   <button
                     onClick={() => setSelectedThemeCode(null)}
-                    className="text-gray-400 hover:text-white transition-colors"
+                    className="text-gray-300 hover:text-white transition-colors"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1934,7 +2970,7 @@ const ModeSelectScreen = () => {
                       Descubra temas incríveis criados pela comunidade!
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-gray-500">
+                  <div className="flex items-center gap-2 text-xs text-gray-400">
                     <Play className="w-3 h-3" />
                     <span>Clique para ver todos os temas disponíveis</span>
                   </div>
@@ -1959,13 +2995,13 @@ const ModeSelectScreen = () => {
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-semibold text-[#6b4ba3]">Categoria Selecionada</p>
-                    <p className="text-xs text-gray-400 capitalize">
+                    <p className="text-xs text-gray-300 capitalize">
                       {WORD_CATEGORIES.find(c => c.id === selectedCategory)?.name || selectedCategory}
                     </p>
                   </div>
                   <button
                     onClick={() => setSelectedCategory(null)}
-                    className="text-gray-400 hover:text-white transition-colors"
+                    className="text-gray-300 hover:text-white transition-colors"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1989,7 +3025,7 @@ const ModeSelectScreen = () => {
                     Selecione uma categoria de palavras para jogar!
                   </p>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-gray-500">
+                <div className="flex items-center gap-2 text-xs text-gray-400">
                   <Play className="w-3 h-3" />
                   <span>10 categorias disponíveis</span>
                 </div>
@@ -1997,15 +3033,24 @@ const ModeSelectScreen = () => {
             </button>
           </div>
         )}
-      </div>
 
-      <Button 
-        onClick={handleStartGameWithSorteio}
-        disabled={!selectedMode || isStarting || (selectedMode === 'palavraComunidade' && !selectedThemeCode)}
-        className="w-full h-16 btn-retro-primary font-bold text-lg rounded-lg transition-all active:scale-[0.98] disabled:opacity-30 disabled:cursor-not-allowed"
-      >
-        <Rocket className="mr-2" /> INICIAR PARTIDA
-      </Button>
+        {/* CTA Principal */}
+        <div className="flex flex-col items-center">
+          <button 
+            onClick={handleStartGameWithSorteio}
+            disabled={!selectedMode || isStarting || (selectedMode === 'palavraComunidade' && !selectedThemeCode)}
+            className={cn(
+              "w-full md:w-auto md:min-w-[300px] px-8 py-5 rounded-2xl font-black text-xl tracking-wide flex items-center justify-center gap-3 transition-all duration-300 border-b-[6px] shadow-2xl",
+              selectedMode && !(selectedMode === 'palavraComunidade' && !selectedThemeCode)
+                ? 'bg-gradient-to-r from-green-500 to-emerald-500 border-green-800 text-white hover:brightness-110 active:border-b-0 active:translate-y-2' 
+                : 'bg-slate-700 border-slate-900 text-slate-500 cursor-not-allowed opacity-50'
+            )}
+          >
+            <Rocket size={28} className={selectedMode && !(selectedMode === 'palavraComunidade' && !selectedThemeCode) ? 'animate-bounce' : ''} />
+            {selectedMode && !(selectedMode === 'palavraComunidade' && !selectedThemeCode) ? 'INICIAR PARTIDA' : 'SELECIONE UM MODO'}
+          </button>
+        </div>
+      </div>
 
       <PalavraSecretaCategoryModal 
         isOpen={showCategoryModal}
@@ -2044,7 +3089,7 @@ const QuestionRevealedOverlay = ({
                  style={{ boxShadow: '0 4px 0 rgba(128, 128, 128, 0.2)' }}>
               <Eye className="w-8 h-8 text-gray-400" />
             </div>
-            <p className="text-gray-400 text-sm uppercase tracking-widest font-bold">Pergunta dos Tripulantes</p>
+            <p className="text-gray-300 text-sm uppercase tracking-widest font-bold">Pergunta dos Tripulantes</p>
             <p className="text-2xl text-white font-bold leading-relaxed">"{crewQuestion}"</p>
           </div>
           
@@ -2053,7 +3098,7 @@ const QuestionRevealedOverlay = ({
               <p className="text-gray-400 text-lg font-bold animate-pulse">
                 Sua pergunta era diferente!
               </p>
-              <p className="text-gray-400 text-sm">
+              <p className="text-gray-300 text-sm">
                 Tente se justificar e convencer que voce nao e o impostor!
               </p>
             </div>
@@ -2061,7 +3106,7 @@ const QuestionRevealedOverlay = ({
           
           {!isImpostor && (
             <div className="text-center pt-4 border-t border-gray-600/20">
-              <p className="text-gray-400 text-sm">
+              <p className="text-gray-300 text-sm">
                 Descubra quem recebeu uma pergunta diferente!
               </p>
             </div>
@@ -2099,7 +3144,9 @@ const PerguntasDiferentesScreen = () => {
   if (!room || !room.gameData) return null;
 
   const isHost = room.hostId === user?.uid;
-  const isImpostor = user?.uid === room.impostorId;
+  // Check if user is impostor - support both single impostorId and multiple impostorIds
+  const impostorIds = room.gameData?.impostorIds || [];
+  const isImpostor = user?.uid === room.impostorId || impostorIds.includes(user?.uid || '');
   const gameData = room.gameData;
   const answersRevealed = gameData.answersRevealed === true;
   const crewQuestionRevealed = gameData.crewQuestionRevealed === true;
@@ -2270,7 +3317,7 @@ const PerguntasDiferentesScreen = () => {
                 <Eye className="w-20 h-20 text-gray-400" />
               </div>
               <h3 className="text-2xl font-bold text-gray-200">TOQUE PARA REVELAR</h3>
-              <p className="text-gray-400 text-sm">Veja sua pergunta</p>
+              <p className="text-gray-300 text-sm">Veja sua pergunta</p>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-6 animate-fade-in w-full">
@@ -2291,7 +3338,7 @@ const PerguntasDiferentesScreen = () => {
                   <p className="text-[#4a90a4] text-sm uppercase tracking-widest font-bold">Sua Pergunta</p>
                   <h2 className="text-xl text-white font-bold leading-relaxed px-2">"{myQuestion}"</h2>
                 </div>
-                <p className="text-gray-400 text-sm">Memorize sua pergunta!</p>
+                <p className="text-gray-300 text-sm">Memorize sua pergunta!</p>
               </div>
             </div>
           )}
@@ -2397,7 +3444,7 @@ const PerguntasDiferentesScreen = () => {
           </div>
           
           {!allAnswered && (
-            <p className="text-gray-400 text-sm text-center animate-pulse">
+            <p className="text-gray-300 text-sm text-center animate-pulse">
               Aguardando outros jogadores...
             </p>
           )}
@@ -2478,7 +3525,7 @@ const PerguntasDiferentesScreen = () => {
         )}
         
         {!isHost && (
-          <p className="text-gray-400 text-sm text-center font-medium animate-pulse">
+          <p className="text-gray-300 text-sm text-center font-medium animate-pulse">
             Aguardando o host revelar a pergunta dos tripulantes...
           </p>
         )}
@@ -2500,7 +3547,7 @@ const PerguntasDiferentesScreen = () => {
           </div>
           {isImpostor && (
             <div className="text-center pt-4 border-t border-gray-600/20">
-              <p className="text-gray-400 text-sm font-medium">
+              <p className="text-gray-300 text-sm font-medium">
                 Sua pergunta era diferente! Tente se justificar!
               </p>
             </div>
@@ -2660,7 +3707,7 @@ const PerguntasDiferentesScreen = () => {
           </div>
           
           {!allVoted && (
-            <p className="text-gray-400 text-sm text-center animate-pulse">
+            <p className="text-gray-300 text-sm text-center animate-pulse">
               Aguardando outros jogadores votarem...
             </p>
           )}
@@ -2686,11 +3733,15 @@ const PerguntasDiferentesScreen = () => {
   }
 
   if (phase === 'result') {
-    const impostorPlayer = activePlayers.find(p => p.uid === room.impostorId);
-    const impostorName = impostorPlayer?.name || 'Desconhecido';
+    // Support multiple impostors
+    const impostorIds = gameData?.impostorIds || [];
+    const allImpostorIds = impostorIds.length > 0 ? impostorIds : (room.impostorId ? [room.impostorId] : []);
+    const impostorPlayers = activePlayers.filter(p => allImpostorIds.includes(p.uid));
+    const impostorNames = impostorPlayers.map(p => p.name).join(', ') || 'Desconhecido';
     
-    const votesForImpostor = votes.filter((v: PlayerVote) => v.targetId === room.impostorId).length;
-    const crewWins = votesForImpostor > totalPlayers / 2;
+    // Count votes for any impostor
+    const votesForImpostors = votes.filter((v: PlayerVote) => allImpostorIds.includes(v.targetId)).length;
+    const crewWins = votesForImpostors > totalPlayers / 2;
     
     return (
       <div className="flex flex-col items-center w-full max-w-md h-full p-4 animate-fade-in relative z-10 overflow-y-auto">
@@ -2708,11 +3759,11 @@ const PerguntasDiferentesScreen = () => {
               </div>
               
               <h2 className="text-3xl font-bold text-white">
-                {crewWins ? "TRIPULACAO VENCEU!" : "IMPOSTOR VENCEU!"}
+                {crewWins ? "TRIPULACAO VENCEU!" : (impostorPlayers.length > 1 ? "IMPOSTORES VENCERAM!" : "IMPOSTOR VENCEU!")}
               </h2>
               
               <p className="text-gray-300 text-lg">
-                O impostor era: <span className="text-gray-400 font-bold">{impostorName}</span>
+                {impostorPlayers.length > 1 ? "Os impostores eram" : "O impostor era"}: <span className="text-gray-400 font-bold">{impostorNames}</span>
               </p>
             </div>
             
@@ -2724,7 +3775,7 @@ const PerguntasDiferentesScreen = () => {
               <div className="space-y-2">
                 {activePlayers.map(player => {
                   const votesReceived = votes.filter((v: PlayerVote) => v.targetId === player.uid).length;
-                  const isTheImpostor = player.uid === room.impostorId;
+                  const isTheImpostor = allImpostorIds.includes(player.uid);
                   return (
                     <div 
                       key={player.uid}
@@ -2801,7 +3852,9 @@ const GameScreen = () => {
   if (!room) return null;
 
   const isHost = room.hostId === user?.uid;
-  const isImpostor = user?.uid === room.impostorId;
+  // Check if user is impostor - support both single impostorId and multiple impostorIds
+  const impostorIds = room.gameData?.impostorIds || [];
+  const isImpostor = user?.uid === room.impostorId || impostorIds.includes(user?.uid || '');
   const gameData = room.gameData;
   
   const activePlayers = room.players.filter(p => !p.waitingForGame);
@@ -2883,25 +3936,25 @@ const GameScreen = () => {
     switch (gameMode) {
       case 'palavraSecreta':
         return (
-          <div className="space-y-2 text-center">
-            <p className="text-gray-400 text-xs uppercase tracking-[0.2em] font-semibold">Palavra Secreta</p>
-            <h2 className="text-2xl sm:text-3xl text-white font-black">{gameData.word}</h2>
-            <p className="text-gray-400 text-xs">Dê dicas sutis sobre a palavra!</p>
+          <div className="space-y-3 text-center p-4 bg-emerald-500/5 rounded-2xl border-2 border-emerald-500/20">
+            <p className="text-emerald-400 text-xs uppercase tracking-[0.3em] font-bold">Palavra Secreta</p>
+            <h2 className="text-3xl sm:text-4xl text-white font-black tracking-tight">{gameData.word}</h2>
+            <p className="text-slate-400 text-sm">Dê dicas sutis sobre a palavra!</p>
           </div>
         );
       
       case 'palavras':
         const myRole = user?.uid ? gameData.roles?.[user.uid] : null;
         return (
-          <div className="space-y-3 text-center">
-            <div className="space-y-1">
-              <p className="text-gray-400 text-xs uppercase tracking-[0.2em] font-semibold">Local</p>
-              <h2 className="text-xl sm:text-2xl text-white font-black">{gameData.location}</h2>
+          <div className="space-y-4 text-center p-4 bg-emerald-500/5 rounded-2xl border-2 border-emerald-500/20">
+            <div className="space-y-2">
+              <p className="text-emerald-400 text-xs uppercase tracking-[0.3em] font-bold">Local</p>
+              <h2 className="text-2xl sm:text-3xl text-white font-black">{gameData.location}</h2>
             </div>
-            <div className="w-12 h-[1px] bg-gray-600/30 mx-auto"></div>
-            <div className="space-y-1">
-              <p className="text-gray-400 text-xs uppercase tracking-[0.2em] font-semibold">Sua Função</p>
-              <h3 className="text-lg sm:text-xl text-white font-bold">{myRole}</h3>
+            <div className="w-16 h-[2px] bg-gradient-to-r from-transparent via-emerald-500/30 to-transparent mx-auto"></div>
+            <div className="space-y-2">
+              <p className="text-emerald-400 text-xs uppercase tracking-[0.3em] font-bold">Sua Função</p>
+              <h3 className="text-xl sm:text-2xl text-white font-bold">{myRole}</h3>
             </div>
           </div>
         );
@@ -2950,18 +4003,86 @@ const GameScreen = () => {
 
     switch (gameMode) {
       case 'palavraSecreta':
+        const hint = gameData.hint;
+        const gameConfig = gameData.gameConfig;
+        const firstPlayerHintOnly = gameConfig?.firstPlayerHintOnly || false;
+        const enableHints = gameConfig?.enableHints ?? true;
+        
+        // Debug logging
+        console.log('[ImpostorContent] Hint logic:', {
+          hint,
+          enableHints,
+          firstPlayerHintOnly,
+          speakingOrder,
+          userId: user?.uid,
+          firstPlayer: speakingOrder?.[0]
+        });
+        
+        // Determine if impostor should see the hint
+        let shouldShowHint = false;
+        let hintMessage = "Finja que você sabe a palavra! Engane a todos.";
+        
+        if (!enableHints) {
+          // No hints at all - hardcore mode
+          shouldShowHint = false;
+          hintMessage = "Modo Hardcore! Você não tem dica.";
+          console.log('[ImpostorContent] Hints disabled - hardcore mode');
+        } else if (hint) {
+          if (firstPlayerHintOnly) {
+            // Only show hint if impostor is first in speaking order
+            // Speaking order is only available after the wheel is spun
+            if (speakingOrder && speakingOrder.length > 0) {
+              const firstPlayerId = speakingOrder[0];
+              const isFirstPlayer = firstPlayerId === user?.uid;
+              shouldShowHint = isFirstPlayer;
+              console.log('[ImpostorContent] First player only mode:', {
+                firstPlayerId,
+                currentUserId: user?.uid,
+                isFirstPlayer,
+                shouldShowHint
+              });
+              if (!shouldShowHint) {
+                hintMessage = "Você não é o primeiro a falar, então não tem dica!";
+              }
+            } else {
+              // Speaking order not determined yet - show waiting message
+              shouldShowHint = false;
+              hintMessage = "Aguardando ordem de fala para revelar dica...";
+              console.log('[ImpostorContent] Waiting for speaking order to be determined');
+            }
+          } else {
+            // Always show hint if enabled and not restricted to first player
+            shouldShowHint = true;
+            console.log('[ImpostorContent] Hints enabled for all impostors');
+          }
+        } else {
+          console.log('[ImpostorContent] No hint available for this word');
+        }
+        
+        console.log('[ImpostorContent] Result:', { shouldShowHint, hintMessage });
+        
         return (
-          <div className="space-y-1 text-center px-4">
-            <p className="text-gray-400 text-sm font-medium leading-relaxed">
-              Finja que você sabe a palavra! Engane a todos.
-            </p>
+          <div className="space-y-3 text-center p-4 bg-rose-500/5 rounded-2xl border-2 border-rose-500/20">
+            {shouldShowHint ? (
+              <>
+                <p className="text-rose-400 text-xs uppercase tracking-[0.3em] font-bold">Dica</p>
+                <h3 className="text-2xl sm:text-3xl text-white font-black">{hint}</h3>
+                <p className="text-slate-400 text-sm">
+                  Use a dica para fingir que sabe a palavra!
+                </p>
+              </>
+            ) : (
+              <p className="text-slate-300 text-sm font-medium leading-relaxed">
+                {hintMessage}
+              </p>
+            )}
           </div>
         );
       
       case 'palavras':
         return (
-          <div className="space-y-1 text-center px-4">
-            <p className="text-gray-400 text-sm font-medium leading-relaxed">
+          <div className="text-center p-4 bg-rose-500/5 rounded-2xl border-2 border-rose-500/20">
+            <p className="text-slate-300 text-sm font-medium leading-relaxed">
               Você não sabe o local! Tente descobrir através das dicas.
             </p>
           </div>
@@ -2969,8 +4090,8 @@ const GameScreen = () => {
       
       case 'duasFaccoes':
         return (
-          <div className="space-y-1 text-center px-4">
-            <p className="text-gray-400 text-sm font-medium leading-relaxed">
+          <div className="text-center p-4 bg-rose-500/5 rounded-2xl border-2 border-rose-500/20">
+            <p className="text-slate-300 text-sm font-medium leading-relaxed">
               Duas palavras no jogo! Você não sabe nenhuma.
             </p>
           </div>
@@ -2978,12 +4099,12 @@ const GameScreen = () => {
       
       case 'categoriaItem':
         return (
-          <div className="space-y-2 text-center px-4">
-            <div className="space-y-1">
-              <p className="text-gray-400 text-xs uppercase tracking-[0.2em] font-semibold">Categoria</p>
-              <h3 className="text-lg sm:text-xl text-white font-bold">{gameData.category}</h3>
+          <div className="space-y-3 text-center p-4 bg-rose-500/5 rounded-2xl border-2 border-rose-500/20">
+            <div className="space-y-2">
+              <p className="text-rose-400 text-xs uppercase tracking-[0.3em] font-bold">Categoria</p>
+              <h3 className="text-xl sm:text-2xl text-white font-bold">{gameData.category}</h3>
             </div>
-            <p className="text-gray-400 text-xs font-medium">
+            <p className="text-slate-400 text-sm">
               Você só sabe a categoria! Descubra o item.
             </p>
           </div>
@@ -2991,8 +4112,8 @@ const GameScreen = () => {
       
       case 'palavraComunidade':
         return (
-          <div className="space-y-1 text-center px-4">
-            <p className="text-gray-400 text-sm font-medium leading-relaxed">
+          <div className="text-center p-4 bg-rose-500/5 rounded-2xl border-2 border-rose-500/20">
+            <p className="text-slate-300 text-sm font-medium leading-relaxed">
               Finja que você sabe a palavra! Engane a todos.
             </p>
           </div>
@@ -3030,18 +4151,20 @@ const GameScreen = () => {
 
       case 'VOTING':
         return (
-          <div className="animate-stage-fade-in w-full space-y-4 py-3">
-            <div className="text-center space-y-2">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#e9c46a]/10 border border-[#e9c46a]/30">
-                <Vote className="w-4 h-4 text-[#e9c46a]" />
-                <span className="text-[#e9c46a] text-xs uppercase tracking-widest font-bold">
-                  Hora de Votar!
-                </span>
+          <div className="animate-stage-fade-in w-full space-y-5">
+            <div className="text-center space-y-3">
+              <div className="w-16 h-16 rounded-2xl bg-orange-500/10 border-2 border-orange-500/30 flex items-center justify-center mx-auto">
+                <Vote className="w-8 h-8 text-orange-400" />
               </div>
-              <p className="text-gray-400 text-xs">Quem você acha que é o impostor?</p>
+              <div>
+                <h3 className="text-2xl font-black text-white uppercase tracking-wider mb-1">
+                  Hora de Votar!
+                </h3>
+                <p className="text-slate-400 text-sm">Quem você acha que é o impostor?</p>
+              </div>
             </div>
             
-            <div className="w-full h-[1px] bg-[#3d4a5c]"></div>
+            <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-slate-600/30 to-transparent"></div>
             
             <VotingPlayerList
               activePlayers={activePlayers}
@@ -3059,45 +4182,45 @@ const GameScreen = () => {
         const allVoted = votedCount >= totalPlayers;
 
         return (
-          <div className="animate-stage-fade-in w-full space-y-4 py-3">
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 rounded-full bg-[#3d8b5f]/20 border-2 border-[#3d8b5f] flex items-center justify-center mx-auto">
-                <Check className="w-6 h-6 text-[#3d8b5f]" />
+          <div className="animate-stage-fade-in w-full space-y-5">
+            <div className="text-center space-y-3">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border-2 border-emerald-500/30 flex items-center justify-center mx-auto">
+                <Check className="w-8 h-8 text-emerald-400" />
               </div>
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#3d8b5f]/10 border border-[#3d8b5f]/30">
-                <span className="text-[#3d8b5f] text-xs uppercase tracking-widest font-bold">
+              <div>
+                <h3 className="text-2xl font-black text-emerald-400 uppercase tracking-wider mb-2">
                   Voto Enviado!
-                </span>
+                </h3>
+                <p className="text-white text-base">
+                  Você votou em: <span className="text-orange-400 font-bold">{myVote?.targetName}</span>
+                </p>
               </div>
-              <p className="text-white text-sm">
-                Você votou em: <span className="text-[#e9c46a] font-bold">{myVote?.targetName}</span>
-              </p>
             </div>
             
-            <div className="w-full h-[1px] bg-[#3d4a5c]"></div>
+            <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-slate-600/30 to-transparent"></div>
             
-            <div className="space-y-3">
+            <div className="space-y-4 p-4 bg-slate-700/20 rounded-2xl border border-slate-600/30">
               <div className="flex items-center justify-center gap-2">
-                <Users className="w-4 h-4 text-[#4a90a4]" />
-                <p className="text-gray-300 text-sm">
-                  <span className="text-[#4a90a4] font-bold">{votedCount}</span> de <span className="font-bold">{totalPlayers}</span> votaram
+                <Users className="w-5 h-5 text-blue-400" />
+                <p className="text-white text-base font-medium">
+                  <span className="text-blue-400 font-bold">{votedCount}</span> de <span className="font-bold">{totalPlayers}</span> votaram
                 </p>
               </div>
               
-              <div className="flex flex-wrap gap-1.5 justify-center">
+              <div className="flex flex-wrap gap-2 justify-center">
                 {activePlayers.map(player => {
                   const hasVoted = votes.some(v => v.playerId === player.uid);
                   return (
                     <div 
                       key={player.uid}
                       className={cn(
-                        "px-2 py-1 rounded-full text-xs font-medium transition-all",
+                        "px-3 py-1.5 rounded-xl text-sm font-medium transition-all",
                         hasVoted 
-                          ? "bg-[#3d8b5f]/20 text-[#3d8b5f] border border-[#3d8b5f]/30"
-                          : "bg-gray-700/50 text-gray-400 border border-gray-600/30"
+                          ? "bg-emerald-500/20 text-emerald-300 border-2 border-emerald-500/40"
+                          : "bg-slate-700/50 text-slate-400 border-2 border-slate-600/30"
                       )}
                     >
-                      {hasVoted && <Check className="w-2.5 h-2.5 inline mr-0.5" />}
+                      {hasVoted && <Check className="w-3 h-3 inline mr-1" />}
                       {player.name}
                     </div>
                   );
@@ -3131,68 +4254,83 @@ const GameScreen = () => {
         );
 
       case 'ROUND_RESULT':
-        const impostorPlayer = activePlayers.find(p => p.uid === room.impostorId);
-        const impostorName = impostorPlayer?.name || 'Desconhecido';
-        const votesForImpostor = votes.filter(v => v.targetId === room.impostorId).length;
-        const crewWins = votesForImpostor > activePlayers.length / 2;
+        // Support multiple impostors
+        const resultImpostorIds = gameData?.impostorIds || [];
+        const resultAllImpostorIds = resultImpostorIds.length > 0 ? resultImpostorIds : (room.impostorId ? [room.impostorId] : []);
+        const resultImpostorPlayers = activePlayers.filter(p => resultAllImpostorIds.includes(p.uid));
+        const resultImpostorNames = resultImpostorPlayers.map(p => p.name).join(', ') || 'Desconhecido';
+        const resultVotesForImpostors = votes.filter(v => resultAllImpostorIds.includes(v.targetId)).length;
+        const crewWins = resultVotesForImpostors > activePlayers.length / 2;
 
         return (
-          <div className="animate-stage-fade-in w-full space-y-4 py-3">
-            <div className="text-center space-y-2">
+          <div className="animate-stage-fade-in w-full space-y-6">
+            <div className="text-center space-y-4">
               <div className={cn(
-                "w-14 h-14 rounded-full flex items-center justify-center mx-auto",
-                crewWins ? "bg-[#3d8b5f]" : "bg-[#c44536]"
+                "w-20 h-20 rounded-2xl flex items-center justify-center mx-auto shadow-2xl border-4",
+                crewWins 
+                  ? "bg-gradient-to-br from-emerald-500 to-emerald-600 border-emerald-400/50" 
+                  : "bg-gradient-to-br from-rose-500 to-rose-600 border-rose-400/50"
               )}>
                 {crewWins ? (
-                  <Trophy className="w-7 h-7 text-white" />
+                  <Trophy className="w-10 h-10 text-white" />
                 ) : (
-                  <Skull className="w-7 h-7 text-white" />
+                  <Skull className="w-10 h-10 text-white" />
                 )}
               </div>
               
-              <h2 className={cn(
-                "text-lg font-bold uppercase tracking-wider",
-                crewWins ? "text-[#3d8b5f]" : "text-[#c44536]"
-              )}>
-                {crewWins ? "Tripulação Venceu!" : "Impostor Venceu!"}
-              </h2>
-              
-              <p className="text-gray-300 text-sm">
-                O impostor era: <span className="text-[#c44536] font-bold">{impostorName}</span>
-              </p>
+              <div>
+                <h2 className={cn(
+                  "text-3xl font-black uppercase tracking-wider mb-2",
+                  crewWins ? "text-emerald-400" : "text-rose-400"
+                )}>
+                  {crewWins ? "Tripulação Venceu!" : (resultImpostorPlayers.length > 1 ? "Impostores Venceram!" : "Impostor Venceu!")}
+                </h2>
+                
+                {/* Impostor sees the secret word; crew sees who the impostor was */}
+                {isImpostor && gameData?.word && (
+                  <div className="mt-2 mb-1 px-4 py-3 rounded-xl bg-purple-500/20 border-2 border-purple-500/40">
+                    <p className="text-purple-300 text-xs font-bold uppercase tracking-wider mb-1">A palavra secreta era:</p>
+                    <p className="text-white text-2xl font-black">{gameData.word}</p>
+                  </div>
+                )}
+
+                <p className="text-white text-base">
+                  {resultImpostorPlayers.length > 1 ? "Os impostores eram" : "O impostor era"}: <span className="text-rose-400 font-bold text-lg">{resultImpostorNames}</span>
+                </p>
+              </div>
             </div>
             
-            <div className="w-full h-[1px] bg-[#3d4a5c]"></div>
+            <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-slate-600/30 to-transparent"></div>
             
-            <div className="space-y-2">
-              <p className="text-[#e9c46a] text-xs uppercase tracking-widest font-bold text-center">
+            <div className="space-y-3 p-4 bg-slate-700/20 rounded-2xl border border-slate-600/30">
+              <p className="text-orange-400 text-sm uppercase tracking-widest font-bold text-center">
                 Resultados da Votação
               </p>
               
-              <div className="space-y-1.5 max-h-[120px] overflow-y-auto scrollbar-hide">
+              <div className="space-y-2 max-h-[140px] overflow-y-auto scrollbar-hide">
                 {activePlayers.map(player => {
                   const votesReceived = votes.filter(v => v.targetId === player.uid).length;
-                  const isTheImpostor = player.uid === room.impostorId;
+                  const isTheImpostor = resultAllImpostorIds.includes(player.uid);
                   return (
                     <div 
                       key={player.uid}
                       className={cn(
-                        "w-full p-2 rounded-lg flex items-center justify-between",
+                        "w-full p-3 rounded-xl flex items-center justify-between transition-all",
                         isTheImpostor 
-                          ? "bg-[#c44536]/15 border border-[#c44536]/40"
-                          : "bg-[#16213e]/50"
+                          ? "bg-rose-500/20 border-2 border-rose-500/50 shadow-lg"
+                          : "bg-slate-700/50 border-2 border-slate-600/30"
                       )}
                     >
                       <span className={cn(
-                        "font-bold text-xs",
-                        isTheImpostor ? "text-[#c44536]" : "text-gray-300"
+                        "font-bold text-sm",
+                        isTheImpostor ? "text-rose-300" : "text-slate-200"
                       )}>
                         {player.name}
-                        {isTheImpostor && " (Impostor)"}
+                        {isTheImpostor && " 👹"}
                       </span>
-                      <div className="flex items-center gap-1">
-                        <span className="text-[#e9c46a] font-bold text-sm">{votesReceived}</span>
-                        <span className="text-gray-500 text-xs">votos</span>
+                      <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-800/50">
+                        <span className="text-orange-400 font-bold text-base">{votesReceived}</span>
+                        <span className="text-slate-400 text-xs">votos</span>
                       </div>
                     </div>
                   );
@@ -3203,10 +4341,10 @@ const GameScreen = () => {
             {isHost && (
               <Button 
                 onClick={handleNewRound}
-                className="w-full h-11 btn-retro-primary font-bold text-sm rounded-xl transition-all"
+                className="w-full h-12 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white font-bold text-sm rounded-2xl shadow-lg border-2 border-purple-400/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
                 data-testid="button-new-round"
               >
-                <RotateCcw className="mr-2 w-4 h-4" /> Nova Rodada
+                <RotateCcw className="mr-2 w-5 h-5" /> Nova Rodada
               </Button>
             )}
           </div>
@@ -3215,37 +4353,41 @@ const GameScreen = () => {
       case 'WORD_REVEAL':
       default:
         return (
-          <div className="animate-stage-fade-in w-full space-y-3 py-2">
+          <div className="animate-stage-fade-in w-full space-y-3">
             {isHost ? (
               <>
                 <Button 
                   onClick={handleStartSorteio}
-                  className="w-full h-10 bg-white hover:bg-white/80 border-2 border-white/40 text-black rounded-xl font-medium text-sm"
+                  className="w-full h-12 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white rounded-2xl font-bold text-sm shadow-lg border-2 border-purple-400/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
                   data-testid="button-sorteio"
                 >
-                  <Zap className="mr-2 w-4 h-4" /> Sortear Ordem de Fala
+                  <Zap className="mr-2 w-5 h-5" /> Sortear Ordem de Fala
                 </Button>
                 <Button 
                   onClick={handleStartVoting}
-                  className="w-full h-10 bg-[#e9c46a] hover:bg-[#e9c46a]/80 text-black font-bold rounded-xl text-sm"
-                  style={{ boxShadow: '0 3px 0 rgba(233, 196, 106, 0.4)' }}
+                  className="w-full h-12 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-bold rounded-2xl text-sm shadow-lg border-2 border-orange-400/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
                   data-testid="button-start-voting"
                 >
-                  <Vote className="mr-2 w-4 h-4" /> Iniciar Votação
+                  <Vote className="mr-2 w-5 h-5" /> Iniciar Votação
                 </Button>
                 <Button 
                   onClick={handleNewRound}
                   variant="ghost"
-                  className="w-full h-9 text-gray-400 hover:text-gray-200 rounded-xl text-sm"
+                  className="w-full h-10 text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl text-sm transition-all"
                   data-testid="button-return-lobby"
                 >
                   <ArrowLeft className="mr-2 w-4 h-4" /> Nova Rodada
                 </Button>
               </>
             ) : (
-              <p className="text-gray-400 text-sm text-center py-2">
-                Aguardando o host iniciar a votação...
-              </p>
+              <div className="text-center py-4">
+                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-700/50 border border-slate-600/30">
+                  <div className="w-2 h-2 rounded-full bg-orange-400 animate-pulse"></div>
+                  <p className="text-slate-300 text-sm font-medium">
+                    Aguardando o host iniciar a votação...
+                  </p>
+                </div>
+              </div>
             )}
           </div>
         );
@@ -3253,20 +4395,29 @@ const GameScreen = () => {
   };
 
   return (
-    <div className="flex flex-col items-center w-full max-w-md min-h-full p-4 animate-fade-in space-y-3 relative z-10">
+    <div className="flex flex-col items-center w-full max-w-2xl min-h-full py-6 px-4 animate-fade-in space-y-4 relative z-10">
+      {/* Elementos decorativos de fundo */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-purple-600/20 rounded-full blur-[100px] animate-pulse"></div>
+        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '1000ms' }}></div>
+      </div>
+
       <GameNavButtons onBackToLobby={handleBackToLobby} isImpostor={isImpostor} />
 
-      <div className="w-full card-retro p-4 space-y-4">
+      <div className="w-full bg-[#242642] rounded-[3rem] p-6 md:p-8 shadow-2xl border-4 border-[#2f3252] relative z-10 space-y-6">
         <div 
-          className="w-full rounded-xl p-4 flex flex-col items-center text-center relative transition-all duration-300 cursor-pointer bg-gradient-to-b from-[#2a2a3a] to-[#1a1a2a] border border-gray-600/40"
+          className="w-full rounded-2xl p-6 flex flex-col items-center text-center relative transition-all duration-300 cursor-pointer bg-gradient-to-br from-[#2f3252] to-[#1e2036] border-2 border-[#3d4a5c] hover:border-[#4a5568] shadow-lg"
           onClick={() => setIsRevealed(!isRevealed)}
           data-testid="card-reveal"
         >
           {isRevealed ? (
-            <div className="flex flex-col items-center gap-3 animate-fade-in w-full py-2">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-col items-center gap-4 animate-fade-in w-full">
+              <div className="flex items-center gap-4 w-full">
                 <div 
-                  className="w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 bg-gray-700/40"
+                  className={cn(
+                    "w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 shadow-xl border-4",
+                    isImpostor ? "border-rose-500/50 bg-rose-500/10" : "border-emerald-500/50 bg-emerald-500/10"
+                  )}
                 >
                   <img 
                     src={isImpostor ? impostorImg : tripulanteImg} 
@@ -3275,42 +4426,52 @@ const GameScreen = () => {
                     style={{ transform: 'scale(1.5) translateY(18%)' }}
                   />
                 </div>
-                <div className="text-left">
+                <div className="text-left flex-1">
                   <h2 
-                    className="text-xl sm:text-2xl font-black tracking-wider uppercase text-gray-200"
+                    className={cn(
+                      "text-2xl sm:text-3xl font-black tracking-wider uppercase",
+                      isImpostor ? "text-rose-400" : "text-emerald-400"
+                    )}
                     data-testid={isImpostor ? "text-role-impostor" : "text-role-crew"}
                   >
                     {isImpostor ? "IMPOSTOR" : "TRIPULANTE"}
                   </h2>
+                  <p className="text-slate-400 text-xs mt-1">
+                    {isImpostor ? "Engane todos!" : "Descubra o impostor!"}
+                  </p>
                 </div>
                 <button 
                   onClick={(e) => { e.stopPropagation(); setIsRevealed(false); }}
-                  className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center transition-colors border border-gray-600/30 hover:bg-gray-500/20"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center transition-all bg-slate-700/50 hover:bg-slate-600/50 border-2 border-slate-600/30"
                   data-testid="button-hide-role"
                 >
-                  <EyeOff className="w-4 h-4 text-gray-400/60" />
+                  <EyeOff className="w-5 h-5 text-slate-400" />
                 </button>
               </div>
+
+              <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-slate-600/30 to-transparent"></div>
 
               <div className="w-full">
                 {isImpostor ? renderImpostorContent() : renderCrewContent()}
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2 py-6">
-              <Eye className="w-10 h-10 text-gray-400/60" />
-              <h3 className="text-base font-bold text-gray-300">
-                TOQUE PARA REVELAR
+            <div className="flex flex-col items-center gap-3 py-8">
+              <div className="w-16 h-16 rounded-2xl bg-purple-500/10 border-2 border-purple-500/30 flex items-center justify-center">
+                <Eye className="w-8 h-8 text-purple-400" />
+              </div>
+              <h3 className="text-lg font-bold text-white uppercase tracking-wider">
+                Toque para Revelar
               </h3>
+              <p className="text-slate-400 text-sm">Descubra seu papel no jogo</p>
             </div>
           )}
         </div>
 
-        <div className="w-full h-[1px] bg-[#3d4a5c]"></div>
+        <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-slate-600/30 to-transparent"></div>
 
         {renderStageContent()}
       </div>
-
     </div>
   );
 };
@@ -3388,10 +4549,7 @@ export default function ImpostorGame() {
     <div 
       className="min-h-screen w-full flex items-center justify-center font-poppins text-white overflow-hidden relative"
       style={{
-        backgroundImage: `url(${backgroundImg})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat'
+        backgroundColor: '#1C202C'
       }}
     >
       <NotificationCenter />
